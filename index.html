@@ -1827,6 +1827,82 @@ html.kiosk-mode #login-root, html.kiosk-mode #shell, html.kiosk-mode #tv-root { 
 .kiosk-center { max-width: 460px; margin: 15vh auto 0; text-align: center; }
 .kiosk-exit { display: block; margin: 30px auto 0; background: none; border: none; color: var(--muted); font: inherit; font-size: 0.75rem; text-decoration: underline; cursor: pointer; }
 @media (max-width: 760px) { .kiosk-body { grid-template-columns: 1fr; } .kiosk-side { position: static; order: -1; } }
+/* ===================== Lists (see renderParticipation) ===================== */
+.pt-status { font-size: 0.78rem; color: var(--good); font-weight: 600; align-self: flex-start; padding: 4px 10px; border-radius: 99px; background: var(--good-soft); }
+.pt-status.is-busy { color: var(--muted); background: var(--surface-2); }
+.pt-status.is-bad { color: var(--warn); background: var(--warn-soft); }
+.pt-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.pt-chip { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 99px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; font-size: 0.9rem; cursor: pointer; }
+.pt-chip b { background: var(--surface-2); border-radius: 99px; padding: 1px 9px; font-size: 0.8rem; }
+.pt-chip.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+.pt-chip.active b { background: rgba(255,255,255,0.22); color: #fff; }
+.pt-chip-new { border-style: dashed; color: var(--brand); }
+.pt-chip-all { color: var(--muted); }
+.pt-chip-all.active { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+.pt-empty { text-align: center; padding: 40px 20px; }
+.pt-empty-icon { font-size: 2.4rem; }
+.pt-empty p { margin: 6px auto 16px; max-width: 360px; }
+.pt-card { padding: 0; overflow: visible; }
+.pt-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding: 20px 22px 14px; border-bottom: 1px solid var(--line); }
+.pt-head h2 { font-family: var(--font-display); font-size: 1.5rem; margin: 0 0 8px; overflow-wrap: anywhere; }
+.pt-head-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pt-danger { color: var(--warn); }
+.pt-total { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; }
+.pt-total b { font-family: var(--font-display); font-size: 2.6rem; color: var(--brand); }
+.pt-total span { font-size: 0.75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 700; }
+.pt-total small { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+.pt-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 22px; position: sticky; top: 0; z-index: 3; background: var(--surface); border-bottom: 1px solid var(--line); }
+.pt-tools input[type=search] { flex: 1; min-width: 180px; }
+.pt-seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+.pt-seg button { background: var(--surface); border: none; padding: 7px 12px; font: inherit; font-size: 0.82rem; font-weight: 600; color: var(--ink); cursor: pointer; }
+.pt-seg button + button { border-left: 1px solid var(--line-strong); }
+.pt-seg button span { color: var(--muted); font-weight: 500; margin-left: 2px; }
+.pt-seg button.active { background: var(--brand-soft); color: var(--brand-ink); }
+.pt-group { padding: 6px 12px 12px; }
+.pt-group-head { display: flex; justify-content: space-between; padding: 12px 10px 6px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 800; color: var(--muted); }
+.pt-group-count { text-transform: none; letter-spacing: 0; font-weight: 600; }
+.pt-none { padding: 4px 10px; }
+.pt-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.pt-row:hover { background: var(--surface-2); }
+.pt-row.is-checked { background: var(--good-soft); }
+.pt-row.is-guest { margin-left: 34px; }
+.pt-tick { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line-strong); background: var(--surface); color: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: background .12s, border-color .12s; }
+.pt-tick svg { width: 18px; height: 18px; }
+.pt-row.is-checked .pt-tick { background: var(--good); border-color: var(--good); color: #fff; }
+.pt-name { flex: 1; min-width: 0; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pt-pill { font-size: 0.62rem; }
+.pt-guest-tag { font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); background: var(--surface-2); border-radius: 4px; padding: 1px 5px; }
+.pt-guest-input { flex: 1; min-width: 100px; max-width: 220px; }
+.pt-inputs { display: flex; align-items: center; gap: 8px; flex: none; }
+.pt-note { width: 110px; padding: 6px 8px; font-size: 0.85rem; }
+.pt-fam { display: inline-flex; align-items: center; gap: 4px; font-size: 0.72rem; color: var(--muted); font-weight: 600; }
+.pt-fam input { width: 54px; padding: 6px; font-size: 0.85rem; }
+.pt-more { position: relative; flex: none; }
+.pt-more-btn { width: 30px; height: 30px; border-radius: 6px; border: none; background: none; color: var(--muted); font-size: 1.1rem; cursor: pointer; }
+.pt-more-btn:hover { background: var(--line); }
+.pt-menu { display: none; position: absolute; right: 0; top: 32px; z-index: 5; min-width: 210px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 4px; }
+.pt-more.open .pt-menu { display: block; }
+.pt-menu button { display: block; width: 100%; text-align: left; background: none; border: none; padding: 9px 12px; border-radius: 6px; font: inherit; font-size: 0.86rem; color: var(--ink); cursor: pointer; }
+.pt-menu button:hover { background: var(--surface-2); }
+.pt-hidden-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.pt-ov-wrap { max-height: 75vh; overflow: auto; }
+.pt-ov th { white-space: nowrap; text-align: center; }
+.pt-ov th div { font-size: 0.8rem; color: var(--brand); }
+.pt-ov-open { background: none; border: none; font: inherit; font-weight: 700; color: var(--ink); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); }
+.pt-ov td { text-align: center; font-size: 0.82rem; }
+.pt-ov td.sticky-col-l { text-align: left; white-space: nowrap; font-weight: 600; }
+.pt-ov td.is-yes { background: var(--good-soft); }
+.pt-ov-yes { color: var(--good); font-weight: 800; }
+.pt-ov-note { display: block; color: var(--muted); font-size: 0.75rem; }
+@media (max-width: 640px) {
+  .pt-head, .pt-tools { padding-left: 14px; padding-right: 14px; }
+  .pt-group { padding: 4px 4px 10px; }
+  .pt-row { flex-wrap: wrap; gap: 8px 10px; }
+  .pt-name { flex-basis: calc(100% - 90px); }
+  .pt-inputs { margin-left: 44px; }
+  .pt-row.is-guest { margin-left: 18px; }
+  .pt-total { align-items: flex-start; }
+}
 </style>
 </head>
 <body>
@@ -10738,339 +10814,289 @@ function renderStudentDetail(root, student, opts) {
    above for the data model. Only ever reached by Head Staff (isHeadStaff),
    the same three people canClockInOut already covers for Time Clock.
    ================================================================ */
-// The table's zoom level (see the pt-zoom-* controls and pinch handling in renderParticipation)
-// is a plain view preference, not app data -- it's never saved to Firestore, so it resets on a
-// fresh page load but survives every autosave-triggered re-render within a session, the same way
-// e.g. adminTab or todayView already do for other tabs.
-let ptZoom = 1;
-const PT_ZOOM_MIN = 0.3, PT_ZOOM_MAX = 1.3;
+// One list at a time (picked from the chips at the top), each person a row with a big tap-to-check
+// button, a small "note or #" box, and -- for Head Staff -- a family count. "All lists at a glance"
+// shows every list side by side, read-only.
+//
+// Speed: a tap or a typed number changes the screen at once and is saved in the background
+// (see ptChange/ptFlush): changes made close together go out as ONE save, and the page is never
+// rebuilt for our own edits -- only the totals on screen update -- so nothing jumps or scrolls.
+// Changes not yet confirmed by the server are kept in ptLocalOps and re-applied on top of any
+// newer data that arrives from someone else in the meantime (see applyIncomingState), so a tap
+// never flickers off and back on.
+const PT_SEL_KEY = "tag_pt_sel";
+let ptSel = (function () { try { return sessionStorage.getItem(PT_SEL_KEY); } catch (e) { return null; } })();
+let ptFilter = "all";     // "all" | "in" | "out"
+let ptSearch = "";
+let ptOverview = false;   // "All lists at a glance" open
+const ptLocalOps = new Map(); // key -> op(stateObj): edits not yet confirmed by the server
+let ptFlushTimer = null, ptSaving = false, ptSaveFailed = false;
+
+function ptEnsure(st) { st.participation = st.participation || newParticipationState(); const p = st.participation; p.cells = p.cells || {}; p.familyCounts = p.familyCounts || {}; p.guests = p.guests || []; p.events = p.events || []; return p; }
+function ptOpCell(rowId, eventId, patch) {
+  return (st) => { const p = ptEnsure(st); p.cells[rowId] = p.cells[rowId] || {}; p.cells[rowId][eventId] = Object.assign({ checked: false, extra: "" }, p.cells[rowId][eventId] || {}, patch); };
+}
+function ptOpFamily(rowId, eventId, val) {
+  return (st) => { const p = ptEnsure(st); p.familyCounts[rowId] = p.familyCounts[rowId] || {}; p.familyCounts[rowId][eventId] = val; };
+}
+function ptOpGuestName(guestId, name) {
+  return (st) => { const g = ptEnsure(st).guests.find((x) => x.id === guestId); if (g) g.name = name; };
+}
+// Apply an edit to the screen's copy now, and queue it to be saved.
+function ptChange(key, op) {
+  op(state);
+  ptLocalOps.set(key, op);
+  clearTimeout(ptFlushTimer);
+  ptFlushTimer = setTimeout(ptFlush, 500);
+  ptStatus();
+}
+async function ptFlush() {
+  if (ptSaving || !ptLocalOps.size) return;
+  ptSaving = true; ptStatus();
+  const batch = Array.from(ptLocalOps.entries());
+  const res = await saveEdit((ns) => { batch.forEach(([, op]) => op(ns)); return ns; });
+  ptSaving = false;
+  if (res.ok || res.local) {
+    ptSaveFailed = false;
+    batch.forEach(([k, op]) => { if (ptLocalOps.get(k) === op) ptLocalOps.delete(k); }); // keep anything changed again meanwhile
+    // Re-apply anything still waiting on top of what was just saved.
+    if (ptLocalOps.size) { ptLocalOps.forEach((op) => op(state)); clearTimeout(ptFlushTimer); ptFlushTimer = setTimeout(ptFlush, 300); }
+  } else {
+    ptSaveFailed = true;
+    ptLocalOps.forEach((op) => op(state));
+    clearTimeout(ptFlushTimer); ptFlushTimer = setTimeout(ptFlush, 4000); // try again
+  }
+  ptStatus();
+}
+// Called by applyIncomingState: someone else's newer data, plus our edits that haven't saved yet.
+function ptReapplyLocal(incoming) { ptLocalOps.forEach((op) => { try { op(incoming); } catch (e) {} }); }
+function ptStatus() {
+  const el = document.getElementById("pt-status");
+  if (!el) return;
+  const busy = ptSaving || ptLocalOps.size;
+  el.className = "pt-status" + (ptSaveFailed ? " is-bad" : busy ? " is-busy" : "");
+  el.textContent = ptSaveFailed ? "Couldn’t save — trying again…" : busy ? "Saving…" : "All changes saved";
+}
+window.addEventListener("beforeunload", (e) => { if (ptLocalOps.size) { ptFlush(); e.preventDefault(); e.returnValue = ""; } });
+
+function ptRowIn(row, eventId) {
+  const c = participationCell(row.id, eventId), p = participationState();
+  const fc = row.isHeadStaff ? (p.familyCounts[row.id] || {})[eventId] : "";
+  return !!(c.checked || String(c.extra || "").trim() || (fc !== undefined && fc !== null && String(fc).trim() !== "" && Number(fc) !== 0));
+}
+function ptCounts(ev, rows) {
+  const checked = rows.filter((r) => participationCell(r.id, ev.id).checked).length;
+  const total = participationEventTotal(ev.id, rows);
+  return { checked, total, extra: Math.round((total - checked) * 100) / 100, people: rows.length, inCount: rows.filter((r) => ptRowIn(r, ev.id)).length };
+}
+// Refresh every number on screen without rebuilding the page.
+function ptRefreshCounts() {
+  const p = participationState(), rows = participationRows();
+  p.events.forEach((ev) => {
+    const c = ptCounts(ev, rows);
+    document.querySelectorAll('[data-pt-chipcount="' + ev.id + '"]').forEach((el) => { el.textContent = num2(c.total); });
+    if (ev.id !== ptSel) return;
+    const set = (k, v) => document.querySelectorAll('[data-pt-n="' + k + '"]').forEach((el) => { el.textContent = v; });
+    set("total", num2(c.total));
+    set("breakdown", c.checked + " checked" + (c.extra ? " · " + (c.extra > 0 ? "+" : "") + num2(c.extra) + " from numbers" : ""));
+    set("all", c.people); set("in", c.inCount); set("out", c.people - c.inCount);
+    const hostStaff = new Set(participationCandidates().filter((x) => x.isStaff).map((x) => x.id));
+    const staffSide = (r) => r.isStaff || (r.isGuest && hostStaff.has(r.hostId));
+    ["staff", "students"].forEach((g) => {
+      const grp = rows.filter((r) => (g === "staff") === staffSide(r));
+      set(g, grp.filter((r) => ptRowIn(r, ev.id)).length + " of " + grp.length);
+    });
+  });
+}
+function ptApplySearch(root) {
+  const q = ptSearch.trim().toLowerCase();
+  root.querySelectorAll(".pt-row").forEach((el) => {
+    const name = (el.getAttribute("data-pt-name") || "").toLowerCase();
+    el.style.display = !q || name.includes(q) ? "" : "none";
+  });
+}
+
 function renderParticipation(root, session) {
   const p = participationState();
   const rows = participationRows();
   const events = p.events;
+  if (!events.some((ev) => ev.id === ptSel)) ptSel = events.length ? events[events.length - 1].id : null;
+  const ev = events.find((x) => x.id === ptSel) || null;
+  const pageY = window.scrollY;
 
   let html = '<div class="page-head"><div><span class="eyebrow">Head Staff</span><h1>Lists</h1>' +
-    "<p>Keep a headcount of who's participating in anything through the year — a trip, a fundraiser, whatever comes up. Add a list below, check off or note who's in, and the total updates on its own.</p></div></div>";
+    "<p>Who’s in for a trip, a fundraiser, anything through the year. Tap a name to check them off; a number in the small box (or a family count) adds to the total.</p></div>" +
+    '<span class="pt-status" id="pt-status"></span></div>';
 
-  html += '<div class="card card-pad"><div class="field-row" style="align-items:flex-end;max-width:480px;">' +
-    '<div class="field" style="flex:1;"><label for="pt-add-event-name">New list name</label><input type="text" id="pt-add-event-name" placeholder="e.g. Chanukah Trip"></div>' +
-    '<div class="field" style="flex-shrink:0;"><button class="btn btn-ghost btn-sm" id="pt-add-event-btn" type="button">Add list</button></div></div></div>';
+  // List chips
+  html += '<div class="pt-chips">' + events.map((e) => '<button type="button" class="pt-chip' + (e.id === ptSel && !ptOverview ? " active" : "") + '" data-pt-sel="' + e.id + '"><span>' + escapeHtml(e.name) + '</span><b data-pt-chipcount="' + e.id + '">' + num2(participationEventTotal(e.id, rows)) + "</b></button>").join("") +
+    '<button type="button" class="pt-chip pt-chip-new" id="pt-new">+ New list</button>' +
+    (events.length > 1 ? '<button type="button" class="pt-chip pt-chip-all' + (ptOverview ? " active" : "") + '" id="pt-overview">▦ All lists at a glance</button>' : "") + "</div>";
 
-  const totals = {};
-  events.forEach((ev) => { totals[ev.id] = participationEventTotal(ev.id, rows); });
-  html += '<div class="card card-pad" style="margin-top:14px;">';
-  html += '<div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px;">';
-  html += events.length
-    ? '<p class="help-text" style="margin:0;max-width:640px;">Check a box, or type text or a number in the small box next to it — it saves the moment you check it or click away, no Save button needed. A plain number counts toward the total next to that list\'s name, same as a family-count number. Everyone with a Time Clock icon also gets a family-count field of their own per list. Use "Remove" on anyone who shouldn\'t appear on these lists at all — it only hides them here, not anywhere else in the app.</p>'
-    : '<p class="help-text" style="margin:0;max-width:640px;">No lists yet — add one above to start tracking who\'s participating. You can still remove someone from the Lists tab below.</p>';
-  // Pinch-to-zoom (wired below on #pt-table-wrap) covers touch devices; these buttons give
-  // mouse/keyboard users -- and anyone whose pinch gesture is being eaten by a home-screen/
-  // standalone install, where the OS chrome that normally handles pinch isn't there -- the same
-  // "see the whole list at once" escape hatch. "Fit to screen" measures the table's true width
-  // at 100% and picks the zoom that makes it fit the visible area in one shot.
-  html += '<div class="pt-zoom-controls" style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
-    '<button class="btn btn-ghost btn-sm" id="pt-zoom-out" type="button" title="Zoom out">－</button>' +
-    '<span class="help-text" id="pt-zoom-level" style="min-width:38px;text-align:center;">' + Math.round(ptZoom * 100) + '%</span>' +
-    '<button class="btn btn-ghost btn-sm" id="pt-zoom-in" type="button" title="Zoom in">＋</button>' +
-    '<button class="btn btn-ghost btn-sm" id="pt-zoom-fit" type="button">Fit to screen</button>' +
-    "</div></div>";
-  // max-height (with the resulting overflow-y:auto) is what actually makes the frozen header
-  // and frozen Name column work: .table-wrap's own overflow-x:auto already forces overflow-y to
-  // compute as "auto" too (a CSS rule -- overflow-x/y can't independently mix visible with a
-  // non-visible value), which makes this div the scroll container `thead th`'s position:sticky
-  // sticks against. Without a bounded height there's nothing to actually scroll INSIDE this div
-  // -- every row shows here and the whole page scrolls instead -- so the sticky header/column
-  // never get a scroll to stick through and just scroll away with everything else. Bounding the
-  // height gives them a real internal scrollport to freeze against, Excel/Sheets-style, and
-  // pairs with zoom (below) to show more rows/columns in that same bounded view.
-  html += '<div class="table-wrap" id="pt-table-wrap" style="zoom:' + ptZoom + ';max-height:70vh;overflow-y:auto;"><table><thead><tr>' +
-    '<th class="sticky-col-l" style="min-width:170px;">Name <span class="pill pill-muted" style="font-size:0.62rem;font-weight:700;">' + rows.length + "</span></th>" +
-    events.map((ev) =>
-      '<th style="min-width:150px;">' +
-      '<input type="text" class="pt-event-name-input" data-event-id="' + ev.id + '" data-original="' + escapeHtml(ev.name) + '" value="' + escapeHtml(ev.name) + '" style="width:100%;font-weight:700;">' +
-      '<div class="help-text" style="margin:4px 0 2px;font-weight:700;">Total: ' + num2(totals[ev.id]) + "</div>" +
-      '<button class="btn btn-ghost btn-sm" data-remove-event="' + ev.id + '" type="button" style="margin-top:2px;">Remove</button>' +
-      "</th>"
-    ).join("") +
-    "<th></th></tr></thead><tbody>";
-  rows.forEach((row) => {
-    html += '<tr><td class="sticky-col-l">';
-    if (row.isGuest) {
-      html += '<input type="text" class="pt-guest-name-input" data-guest-id="' + row.id + '" value="' + escapeHtml(row.name) + '" style="width:100%;" placeholder="Guest name">';
-    } else {
-      html += escapeHtml(row.name) + (row.isStaff ? ' <span class="pill pill-muted" style="font-size:0.62rem;font-weight:700;vertical-align:middle;">Staff</span>' : "") +
-        (row.isHeadStaff ? ' <span class="pill pill-good" style="font-size:0.62rem;font-weight:700;vertical-align:middle;">Head Staff</span>' : "");
-    }
-    html += "</td>";
-    events.forEach((ev) => {
-      const cell = participationCell(row.id, ev.id);
-      html += '<td><div style="display:flex;align-items:center;gap:6px;">' +
-        '<input type="checkbox" class="pt-cell-check" data-row-id="' + row.id + '" data-event-id="' + ev.id + '"' + (cell.checked ? " checked" : "") + '>' +
-        '<input type="text" class="pt-cell-extra" data-row-id="' + row.id + '" data-event-id="' + ev.id + '" data-original="' + escapeHtml(cell.extra || "") + '" value="' + escapeHtml(cell.extra || "") + '" placeholder="note or #" style="width:80px;">' +
-        "</div>";
-      if (row.isHeadStaff) {
-        const fc = (p.familyCounts[row.id] || {})[ev.id];
-        const fcVal = (fc === undefined || fc === null) ? "" : fc;
-        html += '<div style="margin-top:4px;"><label class="help-text" style="font-size:0.68rem;">Family: <input type="number" class="pt-family-input" data-row-id="' + row.id + '" data-event-id="' + ev.id + '" data-original="' + escapeHtml(fcVal) + '" value="' + escapeHtml(fcVal) + '" min="0" step="1" style="width:52px;"></label></div>';
-      }
-      html += "</td>";
+  if (!events.length) {
+    html += '<div class="card card-pad pt-empty"><div class="pt-empty-icon">📋</div><b>No lists yet</b><p class="help-text">Start one for the next trip or event — everyone on staff and every student is on it automatically.</p><button type="button" class="btn btn-primary" id="pt-new-2">+ New list</button></div>';
+  } else if (ptOverview) {
+    html += ptOverviewHtml(rows, events);
+  } else if (ev) {
+    const c = ptCounts(ev, rows);
+    html += '<div class="card pt-card"><div class="pt-head"><div class="pt-head-main"><h2>' + escapeHtml(ev.name) + "</h2>" +
+      '<div class="pt-head-actions"><button type="button" class="btn btn-ghost btn-sm" id="pt-rename">Rename</button><button type="button" class="btn btn-ghost btn-sm" id="pt-copy">Copy names</button><button type="button" class="btn btn-ghost btn-sm pt-danger" id="pt-delete">Delete list</button></div></div>' +
+      '<div class="pt-total"><b data-pt-n="total">' + num2(c.total) + '</b><span>total</span><small data-pt-n="breakdown">' + c.checked + " checked" + (c.extra ? " · " + (c.extra > 0 ? "+" : "") + num2(c.extra) + " from numbers" : "") + "</small></div></div>";
+    html += '<div class="pt-tools"><input type="search" id="pt-search" placeholder="Find a name…" value="' + escapeHtml(ptSearch) + '" autocomplete="off">' +
+      '<div class="pt-seg">' + [["all", "All"], ["in", "In"], ["out", "Not yet"]].map(([k, l]) => '<button type="button" class="' + (ptFilter === k ? "active" : "") + '" data-pt-filter="' + k + '">' + l + ' <span data-pt-n="' + k + '">' + (k === "all" ? c.people : k === "in" ? c.inCount : c.people - c.inCount) + "</span></button>").join("") + "</div></div>";
+    const show = (r) => ptFilter === "all" || (ptFilter === "in") === ptRowIn(r, ev.id);
+    // Guests sit with whoever they were added under.
+    const hostStaff = new Set(participationCandidates().filter((x) => x.isStaff).map((x) => x.id));
+    const groups = [["staff", "Staff", rows.filter((r) => r.isStaff || (r.isGuest && hostStaff.has(r.hostId)))], ["students", "Students", rows.filter((r) => !r.isStaff && !(r.isGuest && hostStaff.has(r.hostId)))]];
+    groups.forEach(([k, label, grp]) => {
+      if (!grp.length) return;
+      const shown = grp.filter(show);
+      html += '<div class="pt-group"><div class="pt-group-head"><span>' + label + '</span><span class="pt-group-count" data-pt-n="' + k + '">' + grp.filter((r) => ptRowIn(r, ev.id)).length + " of " + grp.length + "</span></div>" +
+        (shown.length ? shown.map((r) => ptRowHtml(r, ev, p)).join("") : '<p class="help-text pt-none">Nobody here' + (ptFilter === "in" ? " is in yet." : ptFilter === "out" ? " left — everyone’s in." : ".") + "</p>") + "</div>";
     });
-    html += '<td style="white-space:nowrap;">' + (row.isGuest
-      ? '<button class="btn btn-ghost btn-sm" data-remove-guest="' + row.id + '" type="button">Remove</button>'
-      : '<button class="btn btn-ghost btn-sm" data-add-guest="' + row.id + '" type="button">+ Guest</button> <button class="btn btn-ghost btn-sm" data-hide-person="' + row.id + '" type="button" title="Hide from the Lists tab only">Remove</button>') + "</td></tr>";
-  });
-  html += "</tbody></table></div></div>";
+    html += "</div>";
+  }
 
   const hiddenIds = p.hiddenIds || [];
   if (hiddenIds.length) {
-    const candidatesById = {};
-    participationCandidates().forEach((c) => { candidatesById[c.id] = c; });
-    html += '<div class="card card-pad" style="margin-top:14px;"><div class="section-title">Removed from Lists</div>' +
-      '<p class="help-text">Hidden from every list above, but unaffected everywhere else in the app.</p>' +
-      hiddenIds.map((id) => {
-        const c = candidatesById[id];
-        const name = c ? c.name : "(no longer on the roster)";
-        return '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);">' +
-          "<span>" + escapeHtml(name) + "</span>" +
-          '<button class="btn btn-ghost btn-sm" data-unhide-person="' + id + '" type="button">Add back</button></div>';
-      }).join("") +
-      "</div>";
+    const byId = {};
+    participationCandidates().forEach((c) => { byId[c.id] = c; });
+    html += collapsibleSectionHtml("ptHidden", "Removed from Lists", hiddenIds.length + " hidden here only — still everywhere else in the app",
+      hiddenIds.map((id) => '<div class="pt-hidden-row"><span>' + escapeHtml(byId[id] ? byId[id].name : "(no longer on the roster)") + '</span><button class="btn btn-ghost btn-sm" data-unhide-person="' + id + '" type="button">Add back</button></div>').join(""));
   }
 
   root.innerHTML = html;
-
-  const addEventBtn = document.getElementById("pt-add-event-btn");
-  if (addEventBtn) addEventBtn.addEventListener("click", async () => {
-    const nameInput = document.getElementById("pt-add-event-name");
-    const name = nameInput.value.trim();
-    if (!name) { toast("Enter a list name.", "warn"); return; }
-    if (events.some((ev) => ev.name === name)) { toast("There's already a list called “" + name + "”.", "warn"); return; }
-    const newEventId = uid("pe");
-    function applyAdd(base) {
-      const ns = JSON.parse(JSON.stringify(base));
-      ns.participation = ns.participation || newParticipationState();
-      ns.participation.events.push({ id: newEventId, name });
-      return ns;
-    }
-    const res = await saveState(applyAdd(state), { retry: applyAdd });
-    if (res.ok || res.local) { toast("Added “" + name + ".”", "good"); renderAll(); }
-  });
-
-  root.querySelectorAll("[data-remove-event]").forEach((btn) => btn.addEventListener("click", async () => {
-    const eventId = btn.getAttribute("data-remove-event");
-    function applyRemove(base) {
-      const ns = JSON.parse(JSON.stringify(base));
-      ns.participation = ns.participation || newParticipationState();
-      ns.participation.events = ns.participation.events.filter((ev) => ev.id !== eventId);
-      Object.keys(ns.participation.cells).forEach((rowId) => { delete ns.participation.cells[rowId][eventId]; });
-      Object.keys(ns.participation.familyCounts).forEach((rowId) => { delete ns.participation.familyCounts[rowId][eventId]; });
-      return ns;
-    }
-    const res = await saveState(applyRemove(state), { retry: applyRemove });
-    if (res.ok || res.local) { toast("List removed.", "good"); renderAll(); }
-  }));
-
-  root.querySelectorAll("[data-add-guest]").forEach((btn) => btn.addEventListener("click", async () => {
-    const hostId = btn.getAttribute("data-add-guest");
-    const newGuestId = uid("pg");
-    function applyAdd(base) {
-      const ns = JSON.parse(JSON.stringify(base));
-      ns.participation = ns.participation || newParticipationState();
-      ns.participation.guests.push({ id: newGuestId, afterId: hostId, name: "Guest" });
-      return ns;
-    }
-    const res = await saveState(applyAdd(state), { retry: applyAdd });
-    if (res.ok || res.local) { toast("Guest added — rename them below.", "good"); renderAll(); }
-  }));
-
-  root.querySelectorAll("[data-remove-guest]").forEach((btn) => btn.addEventListener("click", async () => {
-    const guestId = btn.getAttribute("data-remove-guest");
-    function applyRemove(base) {
-      const ns = JSON.parse(JSON.stringify(base));
-      ns.participation = ns.participation || newParticipationState();
-      ns.participation.guests = ns.participation.guests.filter((g) => g.id !== guestId);
-      delete ns.participation.cells[guestId];
-      return ns;
-    }
-    const res = await saveState(applyRemove(state), { retry: applyRemove });
-    if (res.ok || res.local) { toast("Guest removed.", "good"); renderAll(); }
-  }));
-
-  root.querySelectorAll("[data-hide-person]").forEach((btn) => btn.addEventListener("click", async () => {
-    const personId = btn.getAttribute("data-hide-person");
-    const person = participationCandidates().find((c) => c.id === personId);
-    function applyHide(base) {
-      const ns = JSON.parse(JSON.stringify(base));
-      ns.participation = ns.participation || newParticipationState();
-      ns.participation.hiddenIds = ns.participation.hiddenIds || [];
-      if (!ns.participation.hiddenIds.includes(personId)) ns.participation.hiddenIds.push(personId);
-      return ns;
-    }
-    const res = await saveState(applyHide(state), { retry: applyHide });
-    if (res.ok || res.local) { toast((person ? person.name : "That person") + " removed from Lists — “Removed from Lists” below can bring them back.", "good"); renderAll(); }
-  }));
-
+  if (window.scrollY !== pageY) window.scrollTo(0, pageY);
+  ptStatus();
+  if (ev && !ptOverview) ptApplySearch(root);
+  wireParticipation(root, ev);
+}
+function ptRowHtml(r, ev, p) {
+  const c = participationCell(r.id, ev.id);
+  const fc = r.isHeadStaff ? (p.familyCounts[r.id] || {})[ev.id] : "";
+  const fcVal = fc === undefined || fc === null ? "" : fc;
+  return '<div class="pt-row' + (c.checked ? " is-checked" : "") + (r.isGuest ? " is-guest" : "") + '" data-pt-row="' + r.id + '" data-pt-name="' + escapeHtml(r.name) + '">' +
+    '<button type="button" class="pt-tick" data-pt-tick="' + r.id + '" aria-pressed="' + (c.checked ? "true" : "false") + '" aria-label="' + escapeHtml(r.name) + '">' + icon("check") + "</button>" +
+    '<div class="pt-name">' + (r.isGuest
+      ? '<span class="pt-guest-tag">Guest</span><input type="text" class="pt-guest-input" data-pt-guestname="' + r.id + '" value="' + escapeHtml(r.name) + '" placeholder="Guest name">'
+      : "<span>" + escapeHtml(r.name) + "</span>" + (r.isHeadStaff ? ' <span class="pill pill-good pt-pill">Head Staff</span>' : "")) + "</div>" +
+    '<div class="pt-inputs"><input type="text" class="pt-note" data-pt-note="' + r.id + '" value="' + escapeHtml(c.extra || "") + '" placeholder="note or #" autocomplete="off">' +
+    (r.isHeadStaff ? '<label class="pt-fam"><span>Family</span><input type="number" min="0" step="1" inputmode="numeric" data-pt-fam="' + r.id + '" value="' + escapeHtml(fcVal) + '"></label>' : "") + "</div>" +
+    '<div class="pt-more"><button type="button" class="pt-more-btn" data-pt-more="' + r.id + '" aria-label="More">⋯</button><div class="pt-menu">' +
+    (r.isGuest ? '<button type="button" data-remove-guest="' + r.id + '">Remove guest</button>'
+      : '<button type="button" data-add-guest="' + r.id + '">+ Add a guest under ' + escapeHtml(r.name.split(" ")[0]) + '</button><button type="button" data-hide-person="' + r.id + '">Remove from Lists</button>') + "</div></div></div>";
+}
+function ptOverviewHtml(rows, events) {
+  const p = participationState();
+  return '<div class="card card-pad"><p class="help-text" style="margin-top:0;">Every list side by side. To change something, open that list.</p><div class="table-wrap pt-ov-wrap"><table class="pt-ov"><thead><tr><th class="sticky-col-l">Name</th>' +
+    events.map((e) => '<th><button type="button" class="pt-ov-open" data-pt-sel="' + e.id + '">' + escapeHtml(e.name) + "</button><div>" + num2(participationEventTotal(e.id, rows)) + "</div></th>").join("") + "</tr></thead><tbody>" +
+    rows.map((r) => '<tr><td class="sticky-col-l">' + escapeHtml(r.name) + (r.isGuest ? ' <span class="pt-guest-tag">Guest</span>' : "") + "</td>" + events.map((e) => {
+      const c = participationCell(r.id, e.id);
+      const fc = r.isHeadStaff ? (p.familyCounts[r.id] || {})[e.id] : "";
+      const bits = (c.checked ? '<span class="pt-ov-yes">✓</span>' : "") + (c.extra ? '<span class="pt-ov-note">' + escapeHtml(c.extra) + "</span>" : "") + (fc !== undefined && fc !== null && fc !== "" ? '<span class="pt-ov-note">+' + escapeHtml(fc) + " family</span>" : "");
+      return "<td" + (c.checked ? ' class="is-yes"' : "") + ">" + bits + "</td>";
+    }).join("") + "</tr>").join("") + "</tbody></table></div></div>";
+}
+function wireParticipation(root, ev) {
+  const $ = (id) => document.getElementById(id);
+  const on = (sel, type, fn) => root.querySelectorAll(sel).forEach((el) => el.addEventListener(type, (e) => fn(el, e)));
+  const pick = (id) => { ptSel = id; ptOverview = false; try { sessionStorage.setItem(PT_SEL_KEY, id); } catch (e) {} renderAll(); };
+  on("[data-pt-sel]", "click", (el) => pick(el.getAttribute("data-pt-sel")));
+  if ($("pt-overview")) $("pt-overview").addEventListener("click", () => { ptOverview = !ptOverview; renderAll(); });
+  const newList = async () => {
+    const name = (window.prompt("Name of the new list (e.g. Chanukah Trip):") || "").trim();
+    if (!name) return;
+    if (participationState().events.some((e) => e.name === name)) { toast("There’s already a list called “" + name + "”.", "warn"); return; }
+    const id = uid("pe");
+    const res = await saveEdit((ns) => { ptEnsure(ns).events.push({ id, name }); return ns; });
+    if (res.ok || res.local) { ptSearch = ""; ptFilter = "all"; pick(id); toast("Started “" + name + "”.", "good"); }
+  };
+  ["pt-new", "pt-new-2"].forEach((id) => { if ($(id)) $(id).addEventListener("click", newList); });
   root.querySelectorAll("[data-unhide-person]").forEach((btn) => btn.addEventListener("click", async () => {
     const personId = btn.getAttribute("data-unhide-person");
-    function applyUnhide(base) {
-      const ns = JSON.parse(JSON.stringify(base));
-      ns.participation = ns.participation || newParticipationState();
-      ns.participation.hiddenIds = (ns.participation.hiddenIds || []).filter((id) => id !== personId);
-      return ns;
-    }
-    const res = await saveState(applyUnhide(state), { retry: applyUnhide });
+    const res = await saveEdit((ns) => { const p = ptEnsure(ns); p.hiddenIds = (p.hiddenIds || []).filter((x) => x !== personId); return ns; });
     if (res.ok || res.local) { toast("Added back to Lists.", "good"); renderAll(); }
   }));
+  if (!ev || ptOverview) return;
 
-  // No more Save button -- every field below commits the moment it changes, the same
-  // read-current-DOM-value/build-a-retry-safe-patch/saveState pattern used throughout this file,
-  // just fired per field instead of once for the whole grid. Checkboxes commit on "change"
-  // (there's nothing to type, so there's nothing to wait for); text/number fields commit on
-  // blur (Enter blurs early) so a save doesn't fire on every keystroke -- each skips the write
-  // entirely when the value didn't actually change (data-original), so tabbing through cells
-  // without editing them causes no writes and no re-renders.
-  root.querySelectorAll(".pt-event-name-input").forEach((inp) => {
-    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); });
-    inp.addEventListener("blur", async () => {
-      const eventId = inp.getAttribute("data-event-id");
-      const original = inp.getAttribute("data-original");
-      const next = inp.value.trim();
-      if (next === original) return;
-      if (!next) { toast("A list name can't be blank.", "warn"); inp.value = original; return; }
-      if (p.events.some((ev) => ev.id !== eventId && ev.name === next)) { toast("There's already a list called “" + next + "”.", "warn"); inp.value = original; return; }
-      function applyRename(base) {
-        const ns = JSON.parse(JSON.stringify(base));
-        ns.participation = ns.participation || newParticipationState();
-        const ev = ns.participation.events.find((e) => e.id === eventId);
-        if (ev) ev.name = next;
-        return ns;
-      }
-      const res = await saveState(applyRename(state), { retry: applyRename });
-      if (res.ok || res.local) renderAll();
+  if ($("pt-rename")) $("pt-rename").addEventListener("click", async () => {
+    const name = (window.prompt("Rename the list:", ev.name) || "").trim();
+    if (!name || name === ev.name) return;
+    if (participationState().events.some((e) => e.id !== ev.id && e.name === name)) { toast("There’s already a list called “" + name + "”.", "warn"); return; }
+    const res = await saveEdit((ns) => { const e = ptEnsure(ns).events.find((x) => x.id === ev.id); if (e) e.name = name; return ns; });
+    if (res.ok || res.local) renderAll();
+  });
+  if ($("pt-delete")) $("pt-delete").addEventListener("click", async () => {
+    if (!window.confirm("Delete the list “" + ev.name + "” and everything checked on it? This can’t be undone.")) return;
+    const res = await saveEdit((ns) => {
+      const p = ptEnsure(ns);
+      p.events = p.events.filter((x) => x.id !== ev.id);
+      Object.keys(p.cells).forEach((rid) => { delete p.cells[rid][ev.id]; });
+      Object.keys(p.familyCounts).forEach((rid) => { delete p.familyCounts[rid][ev.id]; });
+      return ns;
     });
+    if (res.ok || res.local) { toast("List deleted.", "good"); renderAll(); }
   });
-
-  root.querySelectorAll(".pt-guest-name-input").forEach((inp) => {
-    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); });
-    inp.addEventListener("blur", async () => {
-      const guestId = inp.getAttribute("data-guest-id");
-      const next = inp.value.trim() || "Guest";
-      function applyRename(base) {
-        const ns = JSON.parse(JSON.stringify(base));
-        ns.participation = ns.participation || newParticipationState();
-        const g = ns.participation.guests.find((x) => x.id === guestId);
-        if (g) g.name = next;
-        return ns;
-      }
-      const res = await saveState(applyRename(state), { retry: applyRename });
-      if (res.ok || res.local) renderAll();
+  if ($("pt-copy")) $("pt-copy").addEventListener("click", () => {
+    const p = participationState();
+    const lines = participationRows().filter((r) => ptRowIn(r, ev.id)).map((r) => {
+      const c = participationCell(r.id, ev.id), fc = r.isHeadStaff ? (p.familyCounts[r.id] || {})[ev.id] : "";
+      const extra = [c.extra, fc ? "+" + fc + " family" : ""].filter(Boolean).join(", ");
+      return r.name + (extra ? " (" + extra + ")" : "");
     });
+    const text = ev.name + " — " + num2(participationEventTotal(ev.id, participationRows())) + "\n" + lines.join("\n");
+    const done = () => toast("Copied " + lines.length + " name" + (lines.length === 1 ? "" : "s") + ".", "good");
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => window.prompt("Copy the list:", text));
+    else window.prompt("Copy the list:", text);
   });
 
-  root.querySelectorAll(".pt-cell-check").forEach((cb) => {
-    cb.addEventListener("change", async () => {
-      const rowId = cb.getAttribute("data-row-id"), eventId = cb.getAttribute("data-event-id");
-      const checked = cb.checked;
-      function applyCheck(base) {
-        const ns = JSON.parse(JSON.stringify(base));
-        ns.participation = ns.participation || newParticipationState();
-        ns.participation.cells[rowId] = ns.participation.cells[rowId] || {};
-        const existing = ns.participation.cells[rowId][eventId] || { checked: false, extra: "" };
-        ns.participation.cells[rowId][eventId] = { checked, extra: existing.extra };
-        return ns;
-      }
-      const res = await saveState(applyCheck(state), { retry: applyCheck });
-      if (res.ok || res.local) renderAll();
-    });
-  });
+  const search = $("pt-search");
+  if (search) search.addEventListener("input", () => { ptSearch = search.value; ptApplySearch(root); });
+  on("[data-pt-filter]", "click", (el) => { ptFilter = el.getAttribute("data-pt-filter"); renderAll(); });
 
-  root.querySelectorAll(".pt-cell-extra").forEach((inp) => {
-    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); });
-    inp.addEventListener("blur", async () => {
-      const rowId = inp.getAttribute("data-row-id"), eventId = inp.getAttribute("data-event-id");
-      const next = inp.value;
-      if (next === inp.getAttribute("data-original")) return;
-      function applyExtra(base) {
-        const ns = JSON.parse(JSON.stringify(base));
-        ns.participation = ns.participation || newParticipationState();
-        ns.participation.cells[rowId] = ns.participation.cells[rowId] || {};
-        const existing = ns.participation.cells[rowId][eventId] || { checked: false, extra: "" };
-        ns.participation.cells[rowId][eventId] = { checked: existing.checked, extra: next };
-        return ns;
-      }
-      const res = await saveState(applyExtra(state), { retry: applyExtra });
-      if (res.ok || res.local) renderAll();
-    });
+  // Check / uncheck: the button, or a tap anywhere on the row that isn't a box or menu.
+  const toggle = (rowId) => {
+    const rowEl = root.querySelector('[data-pt-row="' + rowId + '"]');
+    const next = !participationCell(rowId, ev.id).checked;
+    ptChange("c:" + rowId + ":" + ev.id, ptOpCell(rowId, ev.id, { checked: next }));
+    if (rowEl) { rowEl.classList.toggle("is-checked", next); const b = rowEl.querySelector(".pt-tick"); if (b) b.setAttribute("aria-pressed", next ? "true" : "false"); }
+    ptRefreshCounts();
+  };
+  on("[data-pt-row]", "click", (el, e) => {
+    if (e.target.closest("input, label, .pt-more")) return;
+    toggle(el.getAttribute("data-pt-row"));
   });
+  // Typing: on screen at once, saved half a second after the last key.
+  on("[data-pt-note]", "input", (el) => { const id = el.getAttribute("data-pt-note"); ptChange("x:" + id + ":" + ev.id, ptOpCell(id, ev.id, { extra: el.value })); ptRefreshCounts(); });
+  on("[data-pt-fam]", "input", (el) => { const id = el.getAttribute("data-pt-fam"); ptChange("f:" + id + ":" + ev.id, ptOpFamily(id, ev.id, el.value)); ptRefreshCounts(); });
+  on("[data-pt-guestname]", "input", (el) => { const id = el.getAttribute("data-pt-guestname"); ptChange("g:" + id, ptOpGuestName(id, el.value.trim() || "Guest")); });
+  on(".pt-note, .pt-fam input, .pt-guest-input", "keydown", (el, e) => { if (e.key === "Enter") el.blur(); });
 
-  root.querySelectorAll(".pt-family-input").forEach((inp) => {
-    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); });
-    inp.addEventListener("blur", async () => {
-      const rowId = inp.getAttribute("data-row-id"), eventId = inp.getAttribute("data-event-id");
-      const next = inp.value;
-      if (next === inp.getAttribute("data-original")) return;
-      function applyFamily(base) {
-        const ns = JSON.parse(JSON.stringify(base));
-        ns.participation = ns.participation || newParticipationState();
-        ns.participation.familyCounts[rowId] = ns.participation.familyCounts[rowId] || {};
-        ns.participation.familyCounts[rowId][eventId] = next;
-        return ns;
-      }
-      const res = await saveState(applyFamily(state), { retry: applyFamily });
-      if (res.ok || res.local) renderAll();
-    });
+  // The ⋯ menu on each row
+  on("[data-pt-more]", "click", (el, e) => {
+    e.stopPropagation();
+    const wrap = el.closest(".pt-more"), open = !wrap.classList.contains("open");
+    root.querySelectorAll(".pt-more.open").forEach((x) => x.classList.remove("open"));
+    wrap.classList.toggle("open", open);
   });
-
-  // ---- Zoom (see the ptZoom/PT_ZOOM_MIN/PT_ZOOM_MAX comment above) ----
-  const zoomWrap = document.getElementById("pt-table-wrap");
-  const zoomLevelEl = document.getElementById("pt-zoom-level");
-  function applyZoomToDom() {
-    if (zoomWrap) zoomWrap.style.zoom = ptZoom;
-    if (zoomLevelEl) zoomLevelEl.textContent = Math.round(ptZoom * 100) + "%";
-  }
-  function setZoom(z) {
-    if (isNaN(z) || !isFinite(z)) return;
-    ptZoom = Math.max(PT_ZOOM_MIN, Math.min(PT_ZOOM_MAX, z));
-    applyZoomToDom();
-  }
-  const zoomOutBtn = document.getElementById("pt-zoom-out");
-  if (zoomOutBtn) zoomOutBtn.addEventListener("click", () => setZoom(ptZoom - 0.1));
-  const zoomInBtn = document.getElementById("pt-zoom-in");
-  if (zoomInBtn) zoomInBtn.addEventListener("click", () => setZoom(ptZoom + 0.1));
-  const zoomFitBtn = document.getElementById("pt-zoom-fit");
-  if (zoomFitBtn) zoomFitBtn.addEventListener("click", () => {
-    if (!zoomWrap) return;
-    const table = zoomWrap.querySelector("table");
-    if (!table) return;
-    const prevZoom = zoomWrap.style.zoom;
-    zoomWrap.style.zoom = 1;
-    const naturalWidth = table.scrollWidth;
-    const available = zoomWrap.clientWidth;
-    zoomWrap.style.zoom = prevZoom || 1;
-    if (naturalWidth > 0 && available > 0) setZoom(available / naturalWidth);
+  if (!window.__ptMenuCloser) { window.__ptMenuCloser = true; document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest(".pt-more")) document.querySelectorAll(".pt-more.open").forEach((x) => x.classList.remove("open")); }); }
+  on("[data-add-guest]", "click", async (el) => {
+    const hostId = el.getAttribute("data-add-guest"), id = uid("pg");
+    const res = await saveEdit((ns) => { ptEnsure(ns).guests.push({ id, afterId: hostId, name: "Guest" }); return ns; });
+    if (res.ok || res.local) { renderAll(); const inp = root.querySelector('[data-pt-guestname="' + id + '"]'); if (inp) { inp.focus(); inp.select(); } }
   });
-  // Two-finger pinch directly on the table -- covers touch devices whose native browser
-  // pinch-zoom doesn't reach here (most notably a home-screen/standalone install, which drops
-  // the OS-level pinch gesture entirely) as well as ordinary mobile Safari/Chrome.
-  if (zoomWrap) {
-    let pinchStartDist = null, pinchStartZoom = 1;
-    function touchDist(touches) {
-      const dx = touches[0].clientX - touches[1].clientX;
-      const dy = touches[0].clientY - touches[1].clientY;
-      return Math.sqrt(dx * dx + dy * dy);
-    }
-    zoomWrap.addEventListener("touchstart", (e) => {
-      if (e.touches.length === 2) { pinchStartDist = touchDist(e.touches); pinchStartZoom = ptZoom; }
-    }, { passive: true });
-    zoomWrap.addEventListener("touchmove", (e) => {
-      if (e.touches.length === 2 && pinchStartDist) {
-        e.preventDefault();
-        setZoom(pinchStartZoom * (touchDist(e.touches) / pinchStartDist));
-      }
-    }, { passive: false });
-    zoomWrap.addEventListener("touchend", () => { pinchStartDist = null; });
-    zoomWrap.addEventListener("touchcancel", () => { pinchStartDist = null; });
-  }
+  on("[data-remove-guest]", "click", async (el) => {
+    const id = el.getAttribute("data-remove-guest");
+    ptLocalOps.delete("g:" + id);
+    const res = await saveEdit((ns) => { const p = ptEnsure(ns); p.guests = p.guests.filter((g) => g.id !== id); delete p.cells[id]; return ns; });
+    if (res.ok || res.local) { toast("Guest removed.", "good"); renderAll(); }
+  });
+  on("[data-hide-person]", "click", async (el) => {
+    const id = el.getAttribute("data-hide-person"), person = participationCandidates().find((c) => c.id === id);
+    if (!window.confirm("Remove " + (person ? person.name : "this person") + " from Lists? (Only here — nothing else in the app changes. “Removed from Lists” at the bottom brings them back.)")) return;
+    const res = await saveEdit((ns) => { const p = ptEnsure(ns); p.hiddenIds = p.hiddenIds || []; if (!p.hiddenIds.includes(id)) p.hiddenIds.push(id); return ns; });
+    if (res.ok || res.local) { toast((person ? person.name : "They") + " removed from Lists.", "good"); renderAll(); }
+  });
 }
 
 /* ================================================================
@@ -12133,6 +12159,8 @@ function applyIncomingState(incoming) {
   // older copy wiped the mark that had just saved off the screen (it was still saved; the next
   // catch-up brought it back), which looked like every tap flipping on and then back off.
   if (state && (incoming._rev || 0) < (state._rev || 0)) return;
+  // Lists edits still on their way to the server stay on screen on top of the newer data.
+  if (ptLocalOps.size) ptReapplyLocal(incoming);
   state = incoming;
   refreshViewOrDefer();
 }
