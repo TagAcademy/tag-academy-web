@@ -1831,6 +1831,7 @@ html.kiosk-mode #login-root, html.kiosk-mode #shell, html.kiosk-mode #tv-root { 
 .kiosk-toast.warn { background: var(--warn); }
 .kiosk-done { text-align: center; }
 .kiosk-check { width: 64px; height: 64px; margin: 0 auto 10px; border-radius: 50%; background: var(--good); color: #fff; font-size: 2.2rem; display: flex; align-items: center; justify-content: center; }
+.kiosk-pair-code { font-family: var(--font-display); font-size: 4.5rem; font-weight: 800; letter-spacing: .12em; margin: 18px 0 8px; color: var(--ink); line-height: 1; }
 .kiosk-center { max-width: 460px; margin: 15vh auto 0; text-align: center; }
 .kiosk-exit { display: block; margin: 30px auto 0; background: none; border: none; color: var(--muted); font: inherit; font-size: 0.75rem; text-decoration: underline; cursor: pointer; }
 @media (max-width: 760px) { .kiosk-body { grid-template-columns: 1fr; } .kiosk-side { position: static; order: -1; } }
@@ -8495,7 +8496,7 @@ function renderAdminSecurity(root) {
     (securityLog === null ? '<button type="button" class="btn btn-ghost" id="sec-log">Show the change log</button>'
       : securityLog.length ? '<div class="table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead><tbody>' + securityLog.map((e) =>
           "<tr><td>" + escapeHtml(new Date(e.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) + "</td><td>" + escapeHtml((e.who && e.who.name) || "—") + "</td><td>" +
-          escapeHtml({ setPassword: "Set a password", changeOwnPassword: "Changed their own password", resetAllStudents: "Reset all students’ passwords", signOut: "Signed someone out", movePasswords: "Moved passwords to the server", tvKey: "Connected a TV", pool: "Chipped into a pool", chazzan: "Recorded the chazzan", canteenBuy: "Bought at the canteen", canteenKey: "Connected the canteen tablet" }[e.action] || e.action) +
+          escapeHtml({ setPassword: "Set a password", changeOwnPassword: "Changed their own password", resetAllStudents: "Reset all students’ passwords", signOut: "Signed someone out", movePasswords: "Moved passwords to the server", tvKey: "Connected a TV", pool: "Chipped into a pool", chazzan: "Recorded the chazzan", canteenBuy: "Bought at the canteen", canteenKey: "Connected the canteen tablet", canteenPair: "Connected the canteen tablet (code)", tvPair: "Connected a TV (code)" }[e.action] || e.action) +
           (e.details && (e.details.name || e.details.title) ? " — " + escapeHtml(e.details.name || e.details.title) : "") + (e.details && e.details.amount ? " (" + num2(e.details.amount) + ")" : "") + (e.action === "canteenBuy" && e.details ? " — " + escapeHtml((e.details.items || []).map((l) => (l.qty > 1 ? l.qty + "× " : "") + l.name).join(", ")) + " (" + num2(e.details.total) + (e.details.method === "cash" ? " cash" : e.details.method === "coins" ? " physical coins" : "") + (e.details.via === "tablet" ? ", on the tablet" : "") + ")" : "") + "</td></tr>").join("") + "</tbody></table></div>"
       : '<p class="help-text">Nothing yet.</p>') + "</div>";
   root.innerHTML = html;
@@ -13986,9 +13987,12 @@ function renderCanteenAdmin(root, session) {
   }).join("") + "</div></div>";
 
   html += '<div class="card card-pad" style="margin-top:16px;"><div class="section-title">Canteen tablet</div>' +
-    '<p class="help-text" style="margin-top:-6px;">A tablet left at the canteen: students (and staff) scan or tap what they’re buying, then type their own username and password to pay from their own TAG coins. Open this link once on the tablet (it remembers it). A USB barcode scanner plugged into the tablet works too.</p>' +
+    '<p class="help-text" style="margin-top:-6px;">A tablet left at the canteen: students (and staff) scan or tap what they’re buying, then type their own username and password to pay from their own TAG coins. A USB barcode scanner plugged into the tablet works too.</p>' +
+    '<p class="help-text">On the tablet, open <b>' + escapeHtml(location.host + location.pathname.replace(/\/$/, "") + "/canteen") + '</b>. It shows a 6-character code — type it here. The tablet connects by itself and stays connected.</p>' +
+    '<div class="pool-row"><input type="text" id="cn-pair-code" class="tvc-pair-input" maxlength="7" placeholder="K7P 4QX" autocapitalize="characters" autocomplete="off" spellcheck="false"><button type="button" class="btn btn-primary btn-sm" id="cn-pair">Connect</button></div>' +
+    '<details class="tvc-more"><summary>Or use a link instead</summary>' +
     (cnTabletLink ? '<div class="pool-row"><input type="text" readonly id="cn-tablet-link" value="' + escapeHtml(cnTabletLink) + '" style="flex:1;min-width:200px;"><button type="button" class="btn btn-ghost btn-sm" id="cn-tablet-copy">Copy</button></div><p class="help-text">Treat this link like a password — anyone with it can open the canteen screen. Making a new one disconnects the old tablet.</p>'
-      : '<button type="button" class="btn btn-ghost btn-sm" id="cn-tablet-make">Make a tablet link</button>') + "</div>";
+      : '<p class="help-text">Making a new link disconnects every tablet connected before.</p><button type="button" class="btn btn-ghost btn-sm" id="cn-tablet-make">Make a tablet link</button>') + "</details></div>";
 
   html += '<div class="card card-pad" style="margin-top:16px;"><div class="section-title">Recent sales</div>' +
     (sales.length ? sales.slice(0, 40).map((x) => {
@@ -14075,6 +14079,16 @@ function wireCanteenAdmin(root, session) {
     });
     if (res.ok || res.local) { toast(x.kind === "tag" ? "Refunded." : "Undone.", "good"); renderAll(); }
   });
+  const doPair = async () => {
+    const inp = $("cn-pair-code"), code = (inp ? inp.value : "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (code.length !== 6) { toast("Type the 6 letters and numbers shown on the tablet.", "warn"); return; }
+    const r = await callApi("admin", { action: "pair", kind: "canteen", code });
+    if (!r.ok) { toast(r.error, "warn"); return; }
+    if (inp) inp.value = "";
+    toast("Connected — the tablet will open the canteen in a few seconds.", "good");
+  };
+  if ($("cn-pair")) $("cn-pair").addEventListener("click", doPair);
+  if ($("cn-pair-code")) $("cn-pair-code").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doPair(); } });
   if ($("cn-tablet-make")) $("cn-tablet-make").addEventListener("click", async () => {
     if (!window.confirm("Make a new canteen tablet link? A tablet using an older link will need the new one.")) return;
     const r = await callApi("admin", { action: "canteenKey" });
@@ -14110,6 +14124,7 @@ const CANTEEN_MODE = (function detectCanteenMode() {
   if (TV_MODE) return false;
   let on = false, off = false;
   try { const q = new URLSearchParams(location.search).get("canteen"); if (q === "1") on = true; if (q === "0") off = true; } catch (e) {}
+  if (/\/canteen\/?$/.test(location.pathname || "")) on = true; // the short address: <site>/canteen
   try {
     if (off) { localStorage.removeItem(CANTEEN_FLAG_KEY); return false; }
     if (on) { localStorage.setItem(CANTEEN_FLAG_KEY, "1"); return true; }
@@ -14122,7 +14137,7 @@ function kioskApi(payload) { return callApi("canteen", Object.assign({ key: KIOS
 async function kioskLoadItems() {
   const r = await kioskApi({ action: "items" });
   if (r.ok) { KIOSK.items = r.items; KIOSK.offline = false; KIOSK.cart.forEach((q, id) => { if (!r.items.some((x) => x.id === id)) KIOSK.cart.delete(id); }); }
-  else if (/isn’t connected/.test(r.error || "")) { try { localStorage.removeItem(CANTEEN_KEY_KEY); } catch (e) {} KIOSK.key = null; }
+  else if (/isn’t connected/.test(r.error || "")) { try { localStorage.removeItem(CANTEEN_KEY_KEY); } catch (e) {} KIOSK.key = null; KIOSK.pairNote = "This tablet’s connection was replaced or removed."; }
   else KIOSK.offline = true;
   return r;
 }
@@ -14138,7 +14153,16 @@ function kioskRender() {
   const root = document.getElementById("kiosk-root");
   if (!root) return;
   if (!KIOSK.key) {
-    root.innerHTML = '<div class="kiosk"><div class="kiosk-center"><h1>TAG Canteen</h1><p>This tablet isn’t connected yet.</p><p class="help-text">On a phone: Canteen › Canteen tablet › Make a tablet link, then open that link on this tablet.</p></div></div>';
+    // Not connected: show a code an admin types in Canteen › Canteen tablet (see kioskPair).
+    const pc = KIOSK.pair;
+    root.innerHTML = '<div class="kiosk"><div class="kiosk-center"><h1>TAG Canteen</h1>' +
+      (KIOSK.pairNote ? '<p style="color:var(--warn);font-weight:600;">' + escapeHtml(KIOSK.pairNote) + "</p>" : "") +
+      (pc ? "<p>Connect this tablet: on a phone, go to <b>Canteen › Canteen tablet</b> and type this code:</p>" +
+          '<div class="kiosk-pair-code">' + escapeHtml(pc.code.slice(0, 3) + " " + pc.code.slice(3)) + '</div><p class="help-text">The code changes every 10 minutes. This screen connects by itself once it’s typed in.</p>'
+        : "<p>" + (KIOSK.pairError ? "Can’t reach TAG Academy — check the Wi-Fi. Trying again…" : "Getting a code…") + "</p>") +
+      '<button type="button" class="kiosk-exit" id="k-exit">Exit canteen mode</button></div></div>';
+    document.getElementById("k-exit").addEventListener("click", () => { try { localStorage.removeItem(CANTEEN_FLAG_KEY); } catch (e) {} location.replace(location.pathname.replace(/\/canteen\/?$/, "/") + "?canteen=0"); });
+    if (!KIOSK.pairing) kioskPair();
     return;
   }
   const items = KIOSK.items, total = cartTotal(KIOSK.cart, items);
@@ -14213,8 +14237,31 @@ function kioskRender() {
   document.getElementById("k-exit").addEventListener("click", () => {
     if (!window.confirm("Leave canteen mode on this tablet?")) return;
     try { localStorage.removeItem(CANTEEN_FLAG_KEY); } catch (e) {}
-    location.replace(location.pathname + "?canteen=0");
+    location.replace(location.pathname.replace(/\/canteen\/?$/, "/") + "?canteen=0");
   });
+}
+// Pairing by code (api/canteen.js pairStart / pairCheck): show a code, wait for an admin to type
+// it in, then keep the key the server hands back.
+let kioskPairTimer = null;
+async function kioskPair() {
+  KIOSK.pairing = true;
+  clearTimeout(kioskPairTimer);
+  const r = await callApi("canteen", { action: "pairStart" });
+  if (!r.ok) { KIOSK.pair = null; KIOSK.pairError = true; kioskRender(); kioskPairTimer = setTimeout(kioskPair, 15000); return; }
+  KIOSK.pair = r; KIOSK.pairError = false; kioskRender();
+  const check = async () => {
+    if (Date.now() > r.expiresAt) { kioskPair(); return; }
+    const c = await callApi("canteen", { action: "pairCheck", code: r.code, pairId: r.pairId });
+    if (c.ok && c.key) {
+      KIOSK.key = c.key; KIOSK.pair = null; KIOSK.pairing = false; KIOSK.pairNote = null;
+      try { localStorage.setItem(CANTEEN_KEY_KEY, c.key); } catch (e) {}
+      await kioskLoadItems(); kioskRender();
+      return;
+    }
+    if (!c.ok && c.error === "expired") { kioskPair(); return; }
+    kioskPairTimer = setTimeout(check, 3000);
+  };
+  kioskPairTimer = setTimeout(check, 3000);
 }
 async function initKiosk() {
   document.title = "TAG Canteen";
