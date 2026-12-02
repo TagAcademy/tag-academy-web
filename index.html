@@ -1420,6 +1420,10 @@ html.tv-mode #tv-root { display: block; }
 .tv-eyebrow { font-size: 1.35rem; letter-spacing: .14em; text-transform: uppercase; color: var(--tv-muted); font-weight: 700; }
 .tv-root h2, .tv-root h3 { color: var(--tv-ink); letter-spacing: 0; text-transform: none; }
 .tv-zone-head h2 { margin: 0; font-family: var(--font-display, Arial, sans-serif); font-size: 3rem; line-height: 1.05; font-weight: 800; }
+.tv-pair > div:first-child, .tv-pair > div:nth-child(2) { font-size: 3rem; }
+.tv-pair-note { font-size: 1.8rem !important; color: var(--tv-gold); margin-bottom: 1rem; }
+.tv-pair-code { font-family: var(--font-display, Arial, sans-serif); font-size: 9rem; font-weight: 800; letter-spacing: .12em; color: #fff; margin: 1.6rem 0 .6rem; line-height: 1; }
+.tv-pair-hint { font-size: 1.3rem !important; opacity: .7; }
 .tv-exit-link { display: block; margin: 3rem auto 0; background: none; border: 1px solid rgba(255,255,255,.25); border-radius: 99px; color: inherit; font: inherit; font-size: 1.2rem; padding: .5rem 1.6rem; cursor: pointer; opacity: .75; }
 .tv-head-l { display: flex; flex-direction: column; gap: .3rem; }
 .tv-head-l .tv-eyebrow { font-size: 1.2rem; }
@@ -1499,6 +1503,9 @@ html.tv-mode #tv-root { display: block; }
 .tvc-wx-icon { font-size: 1.6rem; }
 .tvc-wx-temp { font-size: 1.5rem; font-weight: 800; }
 .tvc-wx-desc { color: var(--muted); font-size: 0.85rem; display: flex; flex-direction: column; }
+.tvc-pair-input { flex: 1; min-width: 140px; max-width: 220px; font-size: 1.2rem; letter-spacing: .1em; text-transform: uppercase; font-weight: 700; }
+.tvc-more { margin-top: 12px; }
+.tvc-more summary { cursor: pointer; font-size: 0.85rem; color: var(--muted); }
 .tvc-wx-results { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .tv-layout-all .tv-zone-clock { width: 31%; align-items: flex-end; text-align: right; padding: .8rem 1.6rem; }
 .tv-layout-all .tv-clock-time { font-size: 4.4rem; line-height: 1.05; }
@@ -12267,6 +12274,7 @@ const TV_MODE = (function detectTvMode() {
   let on = false, off = false;
   try { const q = new URLSearchParams(location.search).get("tv"); if (q === "1" || q === "true") on = true; if (q === "0" || q === "off") off = true; } catch (e) {}
   if ((location.hash || "") === "#tv") on = true;
+  if (/\/tv\/?$/.test(location.pathname || "")) on = true; // the short address: <site>/tv
   try {
     if (off) { localStorage.removeItem(TV_FLAG_KEY); return false; }
     if (on) { localStorage.setItem(TV_FLAG_KEY, "1"); return true; }
@@ -12277,7 +12285,7 @@ if (TV_MODE) document.documentElement.classList.add("tv-mode");
 
 function tvExitToApp() {
   try { localStorage.removeItem(TV_FLAG_KEY); } catch (e) {}
-  location.replace(location.pathname + "?tv=0");
+  location.replace(location.pathname.replace(/\/tv\/?$/, "/") + "?tv=0");
 }
 
 /* ---------- config ---------- */
@@ -12383,6 +12391,38 @@ const TV = {
   refreshSeen: null, pageHash: null, loadedAt: Date.now(),
 };
 
+// A TV with no key shows a short code; an admin types it in Admin › TV Display › Connect a TV,
+// and the TV picks up its own key (see api/tv.js pairStart/pairCheck) -- no long link to type.
+let tvPairTimer = null;
+async function tvPairScreen(note) {
+  clearTimeout(tvPairTimer);
+  const canvas = document.getElementById("tv-canvas");
+  if (!canvas) return;
+  const r = await callApi("tv", { action: "pairStart" });
+  if (!r.ok) {
+    canvas.innerHTML = '<div class="tv-boot">Can’t reach TAG Academy — check the internet connection. Trying again…<button type="button" class="tv-exit-link" onclick="tvExitToApp()">Exit TV mode</button></div>';
+    tvPairTimer = setTimeout(() => tvPairScreen(note), 15000);
+    return;
+  }
+  canvas.innerHTML = '<div class="tv-boot tv-pair">' + (note ? '<div class="tv-pair-note">' + escapeHtml(note) + "</div>" : "") +
+    "<div>Connect this TV</div><small>On a phone: <b>Admin › TV Display › Connect a TV</b>, and type this code:</small>" +
+    '<div class="tv-pair-code">' + escapeHtml(r.code.slice(0, 3) + " " + r.code.slice(3)) + "</div>" +
+    '<small class="tv-pair-hint">The code changes every 10 minutes. This screen connects by itself once it’s typed in.</small>' +
+    '<button type="button" class="tv-exit-link" onclick="tvExitToApp()">Exit TV mode</button></div>';
+  const check = async () => {
+    if (Date.now() > r.expiresAt) { tvPairScreen(); return; }
+    const c = await callApi("tv", { action: "pairCheck", code: r.code, pairId: r.pairId });
+    if (c.ok && c.key) {
+      try { localStorage.setItem(TV_KEY_KEY, c.key); } catch (e) {}
+      canvas.innerHTML = '<div class="tv-boot">Connected! Loading…</div>';
+      initTv();
+      return;
+    }
+    if (!c.ok && c.error === "expired") { tvPairScreen(); return; }
+    tvPairTimer = setTimeout(check, 3000);
+  };
+  tvPairTimer = setTimeout(check, 3000);
+}
 async function initTv() {
   document.title = "TAG Academy TV";
   tvWireHiddenExit();
@@ -12392,17 +12432,13 @@ async function initTv() {
   // remembered here after the first visit) and gets a read-only "tv" pass from the server.
   let key = null;
   try { key = new URLSearchParams(location.search).get("key") || localStorage.getItem(TV_KEY_KEY); } catch (e) {}
-  if (!key) {
-    root.querySelector("#tv-canvas").innerHTML = '<div class="tv-boot">This TV isn’t connected yet.<br><small>On a phone: Admin › TV Display › Connect a TV, then open the link it gives on this TV.</small>' +
-      '<button type="button" class="tv-exit-link" onclick="tvExitToApp()">Exit TV mode</button></div>';
-    return;
-  }
+  if (!key) { tvPairScreen(); return; }
   try {
     const r = await callApi("tv", { key });
     if (!r.ok) {
       if (/connect it again|isn’t connected/.test(r.error || "")) {
         try { localStorage.removeItem(TV_KEY_KEY); } catch (e) {}
-        root.querySelector("#tv-canvas").innerHTML = '<div class="tv-boot">' + escapeHtml(r.error) + "</div>";
+        tvPairScreen(/replaced or removed/.test(r.error || "") ? "This TV’s connection was replaced or removed." : "");
         return;
       }
       throw new Error(r.error);
@@ -13271,12 +13307,14 @@ function renderTvControl(root, session) {
   html += collapsibleSectionHtml("tvLb", "Leaderboard settings", cfg.leaderboard.categories.length + " categories · " + ({ week: "this week", hmonth: "Hebrew month", all: "all time" }[cfg.leaderboard.scope] || ""), tvcLeaderboardHtml());
   // Exit
   // Connect a TV: the TV signs in with its own key (see initTv), made here and shown once.
-  html += collapsibleSectionHtml("tvConnect", "Connect a TV", "Give a TV its own read-only sign-in",
-    '<p class="help-text">Makes a link that signs a TV in — it can show the slideshow, leaderboard and schedule, and nothing else. Open the link once on the TV computer; it’s remembered after that. Making a new link disconnects any TV using the old one.</p>' +
+  html += collapsibleSectionHtml("tvConnect", "Connect a TV", "Type the code the TV shows",
+    '<p class="help-text">On the TV, open <b>' + escapeHtml(location.host + location.pathname.replace(/\/$/, "") + "/tv") + '</b>. It shows a 6-character code — type it here. The TV connects by itself and stays connected (it can only show the slideshow, leaderboard and schedule).</p>' +
+    '<div class="tvc-row"><input type="text" class="tvc-text tvc-pair-input" id="tvc-pair-code" maxlength="7" placeholder="K7P 4QX" autocapitalize="characters" autocomplete="off" spellcheck="false"><button type="button" class="btn btn-primary" data-tvc-act="tv-pair">Connect</button></div>' +
+    '<details class="tvc-more"><summary>Or use a link instead</summary><p class="help-text">Makes a link that signs a TV in. Making a new link disconnects every TV connected before.</p>' +
     (TVC.tvLink ? '<input type="text" class="tvc-text" readonly id="tvc-tvlink" value="' + escapeHtml(TVC.tvLink) + '" onclick="this.select()">' +
       '<div class="tvc-row"><button type="button" class="btn btn-ghost" data-tvc-act="tv-copy">Copy link</button></div>' +
       '<p class="help-text">Keep this link private — anyone with it can open the TV screen.</p>'
-      : '<button type="button" class="btn btn-primary" data-tvc-act="tv-link">Make a TV link</button>'));
+      : '<button type="button" class="btn btn-ghost" data-tvc-act="tv-link">Make a TV link</button>') + "</details>");
   html += collapsibleSectionHtml("tvExit", "Exit TV mode", "Return the screen to the normal app",
     '<p class="help-text">Sends the TV back to the normal app login. To put it back in TV mode, open the TV link again.</p><button type="button" class="btn btn-ghost" data-tvc-act="exit-tv">Exit TV mode on screen</button>');
   // Re-rendering replaces the whole tab (a saved setting echoing back, a photo list update...);
@@ -13549,6 +13587,15 @@ function tvcWire(root) {
     } else if (act === "clear-ann") { TVC.annText = null; tvcWrite({ announcement: null }, "Announcement cleared."); }
     else if (act === "wx-find") tvcWeatherSearch();
     else if (act === "wx-on" || act === "wx-off") tvcWrite({ weather: { enabled: act === "wx-on" } }, act === "wx-on" ? "The weather is on the TV." : "Weather hidden.");
+    else if (act === "tv-pair") {
+      const inp = document.getElementById("tvc-pair-code");
+      const code = (inp ? inp.value : "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (code.length !== 6) { toast("Type the 6 letters and numbers shown on the TV.", "warn"); return; }
+      const r = await callApi("admin", { action: "tvPair", code });
+      if (!r.ok) { toast(r.error, "warn"); return; }
+      if (inp) inp.value = "";
+      toast("Connected — the TV will start in a few seconds.", "good");
+    }
     else if (act === "tv-link") {
       if (!window.confirm("Make a new TV link? Any TV using the old one will need the new link.")) return;
       const r = await callApi("admin", { action: "tvKey" });

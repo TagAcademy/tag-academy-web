@@ -3,5 +3,8 @@
     "api/student.js": { "includeFiles": "index.html" },
     "api/me.js": { "includeFiles": "index.html" },
     "api/canteen.js": { "includeFiles": "index.html" }
-  }
+  },
+  "rewrites": [
+    { "source": "/tv", "destination": "/index.html" }
+  ]
 }
