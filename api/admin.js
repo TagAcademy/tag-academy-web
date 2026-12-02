@@ -7,8 +7,9 @@
 //               plain password still in it into creds/ (scrambled) and remove it from the data
 //   resetAllStudents {}         a new password for every current student (returned once, to print)
 //   tvKey       {}              make a new key for the hallway TV (replaces the old one)
-//   tvPair      { code }        connect the TV showing this code (see api/tv.js): it gets its own key,
-//               added alongside any other connected TVs
+//   pair        { kind: "tv"|"canteen", code }  connect the TV / canteen tablet showing this code
+//               (see api/_pair.js): it gets its own key, alongside any others already connected
+//               (tvPair { code } is the same for a TV)
 //   canteenKey  {}              make a new key for the canteen tablet (replaces the old one)
 //   log         {}              the last 100 entries of the change log
 const crypto = require("crypto");
@@ -78,21 +79,12 @@ module.exports = async (req, res) => {
       return S.send(res, 200, { ok: true, key });
     }
 
-    if (b.action === "tvPair") {
-      const { pairRef, normCode } = require("./tv");
-      const code = normCode(b.code);
-      if (code.length !== 6) return S.send(res, 400, { ok: false, error: "Type the 6 letters and numbers shown on the TV." });
-      const ref = pairRef(code), snap = await ref.get();
-      const d = snap.exists ? snap.data() : null;
-      if (!d || Date.now() > d.expiresAt) return S.send(res, 404, { ok: false, error: "That code isn’t on any TV right now — check it, or reload the TV for a new one." });
-      if (d.key) return S.send(res, 409, { ok: false, error: "That TV is already being connected." });
-      const key = crypto.randomBytes(24).toString("base64url");
-      const sec = fb.db().collection("secrets").doc("tv"), cur = await sec.get();
-      const hashes = ((cur.exists && cur.data().keyHashes) || []).concat([S.sha256(key)]).slice(-10); // up to 10 TVs
-      await sec.set({ keyHashes: hashes, at: Date.now(), by: me.name });
-      await ref.set(Object.assign({}, d, { key, pairedAt: Date.now(), pairedBy: me.name }));
-      await S.audit(who, "tvPair", {});
-      return S.send(res, 200, { ok: true });
+    if (b.action === "pair" || b.action === "tvPair") {
+      // Connect a device showing this code: the hallway TV or the canteen tablet (see api/_pair.js).
+      const kind = b.action === "tvPair" ? "tv" : b.kind;
+      const [code, out] = await require("./_pair").approve(kind, b.code, me.name);
+      if (out.ok) await S.audit(who, kind === "tv" ? "tvPair" : "canteenPair", {});
+      return S.send(res, code, out);
     }
 
     if (b.action === "canteenKey") {

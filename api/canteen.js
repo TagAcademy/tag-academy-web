@@ -1,7 +1,8 @@
 // POST /api/canteen  { key, action, ... }  -- the shared canteen tablet.
 //
-// The tablet never signs in to the data itself. It holds only a canteen key (made in
-// Canteen > "Canteen tablet", which stores just a scrambled copy in secrets/canteen) and can:
+// The tablet never signs in to the data itself. It holds only a canteen key -- from pairing with a
+// code (pairStart / pairCheck below, typed in by an admin in Canteen > Canteen tablet; see
+// api/_pair.js) or from a link -- stored only scrambled in secrets/canteen. With its key it can:
 //   items {}                                  the items for sale, with prices and stock
 //   buy   { username, password, cart, date }  a student pays with their own coins: their
 //                                             username and password are checked for this one
@@ -11,11 +12,14 @@
 //                                             physical TAG coins): records the sale and the stock
 const S = require("./_server");
 const canteen = require("./_canteen");
+const pair = require("./_pair");
 
 module.exports = async (req, res) => {
   if (req.method !== "POST") return S.send(res, 405, { ok: false, error: "Use POST." });
   const b = S.body(req);
   try {
+    if (b.action === "pairStart") return S.send(res, 200, await pair.start("canteen"));
+    if (b.action === "pairCheck") { const [code, out] = await pair.check("canteen", b.code, b.pairId); return S.send(res, code, out); }
     if (!(await S.keyOk("canteen", b.key))) return S.send(res, 401, { ok: false, error: "This tablet isn’t connected — open the link from Canteen › Canteen tablet on it." });
     if (b.action === "items") {
       const st = await S.readState();
