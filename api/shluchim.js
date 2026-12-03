@@ -26,7 +26,7 @@ const canSee = (me) => me.role === "admin" || (me.ptype === "staff" && !!me.rec.
 
 // Pull the donor's name, the amount and the submission id out of whatever ShulConnect sends.
 function readHook(body) {
-  let name = "", amount = null, subId = "";
+  let name = "", amount = null, subId = "", when = "";
   const nameOf = (v) => (v && typeof v === "object" ? [v.firstName || v.first || "", v.lastName || v.last || ""].join(" ").trim() : String(v || "").trim());
   const walk = (o, depth) => {
     if (!o || typeof o !== "object" || depth > 6) return;
@@ -47,13 +47,14 @@ function readHook(body) {
       if (amount === null && /donation_amount|paymentamountmajorunits/.test(k) && v !== "" && !isNaN(Number(v))) amount = Number(v);
       if (!name && (k === "name" || k === "field-b90d4be9-902e-498c-9fc7-e18148b8318b" || k === "submittername" || k === "fullname")) name = nameOf(v);
       if (!subId && (k === "submissionid" || k === "formsubmissionid" || k === "submission_id")) subId = String(v || "");
+      if (!when && (k === "submittedat" || k === "submitted_at" || k === "createdat" || k === "created_at") && !isNaN(Date.parse(v))) when = String(v);
       if (v && typeof v === "object") walk(v, depth + 1);
     });
   };
   walk(body, 0);
   if (!name && body && body.contact) name = nameOf(body.contact);
   if (amount === null && body) for (const k of ["amount", "total", "paymentAmount"]) if (body[k] !== undefined && !isNaN(Number(body[k]))) { amount = Number(body[k]); break; }
-  return { name, amount, subId };
+  return { name, amount, subId, when };
 }
 
 module.exports = async (req, res) => {
@@ -65,12 +66,15 @@ module.exports = async (req, res) => {
     if (!k && req.url) { try { k = new URL(req.url, "http://x").searchParams.get("k"); } catch (e) {} }
     if (k) {
       if (!(await S.keyOk("shluchimHook", k))) return S.send(res, 401, { ok: false, error: "Wrong key." });
-      const { name, amount, subId } = readHook(b);
+      const { name, amount, subId, when } = readHook(b);
+      const at = when ? Date.parse(when) : Date.now();
+      // The donation's own day where the school is (a "date" sent with it wins).
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || "")) ? b.date : new Date(at).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
       const id = subId ? "sc_" + S.sha256(subId).slice(0, 24) : "sc_" + crypto.randomBytes(9).toString("hex");
       const ref = col().doc(id);
       if (subId && (await ref.get()).exists) return S.send(res, 200, { ok: true, duplicate: true });
       const ok = amount !== null && amount > 0;
-      await ref.set({ name: name || "(no name)", amount: ok ? r2(amount) : 0, date: new Date().toISOString().slice(0, 10), at: Date.now(), via: "ShulConnect",
+      await ref.set({ name: name || "(no name)", amount: ok ? r2(amount) : 0, date, at, via: "ShulConnect",
         needsCheck: !ok || !name, raw: ok && name ? null : JSON.stringify(b).slice(0, 3000) });
       return S.send(res, 200, { ok: true });
     }
