@@ -1911,6 +1911,31 @@ html.kiosk-mode #login-root, html.kiosk-mode #shell, html.kiosk-mode #tv-root { 
   .pt-row.is-guest { margin-left: 18px; }
   .pt-total { align-items: flex-start; }
 }
+/* ===================== Shluchim Fund (see renderShluchim) ===================== */
+.sh-hero { padding: 24px 26px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 18px 40px; }
+.sh-total { display: flex; flex-direction: column; }
+.sh-total span { font-size: 0.75rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; color: var(--muted); }
+.sh-total b { font-family: var(--font-display); font-size: 3rem; line-height: 1.05; color: var(--good); }
+.sh-total small { color: var(--muted); }
+.sh-goal { flex: 1; min-width: 220px; }
+.sh-bar { height: 14px; border-radius: 99px; background: var(--surface-2); overflow: hidden; border: 1px solid var(--line); }
+.sh-bar span { display: block; height: 100%; background: var(--good); border-radius: 99px; }
+.sh-goal-txt { margin-top: 6px; font-size: 0.88rem; color: var(--muted); }
+.sh-goal-txt b { color: var(--ink); }
+.sh-check { margin-top: 16px; border-left: 4px solid var(--caution); }
+.sh-list { display: flex; flex-direction: column; }
+.sh-row { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+.sh-row.is-check { background: var(--caution-soft); }
+.sh-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sh-who b { overflow-wrap: anywhere; }
+.sh-who span { font-size: 0.78rem; color: var(--muted); }
+.sh-who code { display: block; white-space: pre-wrap; word-break: break-all; font-size: 0.7rem; }
+.sh-amt { font-family: var(--font-display); font-weight: 800; font-size: 1.1rem; color: var(--good); }
+.sh-del { color: var(--muted); }
+.sh-admin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sh-admin-row input { width: 140px; }
+.sh-form { border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-top: 12px; background: var(--surface-2); }
+.sh-form textarea { width: 100%; font-family: var(--font-mono); font-size: 0.85rem; }
 </style>
 </head>
 <body>
@@ -4386,6 +4411,9 @@ const ROUTES = [
   // R. Aizik's family ledger (see VIEW: FAMILY). Shown only to a "family" login (which sees nothing
   // else) or to staff given the familyAccess flag in Admin > Staff Accounts.
   { id: "family", label: "Family", icon: "home", roles: ["teacher", "admin", "family"], visible: (session) => canSeeFamily(session) },
+  // Donations to the Shluchim Fund (from ShulConnect): only admins and staff given "Shluchim Fund
+  // access" in Admin > Staff Accounts -- the server (api/shluchim.js) checks this too.
+  { id: "shluchim", label: "Shluchim Fund", icon: "heart", roles: ["admin", "teacher", "limited"], visible: (session) => isAdmin(session) || !!(session.type === "staff" && session.record.shluchimAccess) },
   { id: "admin", label: "Admin", icon: "gear", roles: ["admin"] },
   // Remote control for the hallway TV (see TV DISPLAY). Admin only. Its id is deliberately NOT "tv" -- "#tv" is the URL that puts a screen into TV mode.
   { id: "tvdisplay", label: "TV Display", icon: "tv", roles: ["admin"] },
@@ -4438,6 +4466,7 @@ function goToRoute(id) {
 
 /* ---------- icons ---------- */
 const ICONS = {
+  heart: '<path d="M9 15.2S2.3 11.3 2.3 6.6A3.4 3.4 0 0 1 9 5.1a3.4 3.4 0 0 1 6.7 1.5C15.7 11.3 9 15.2 9 15.2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
   cart: '<path d="M1.8 2.5h2.3l1.9 8.6h8.1l1.6-6.1H5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="7" cy="14.6" r="1.4" fill="currentColor"/><circle cx="13.2" cy="14.6" r="1.4" fill="currentColor"/>',
   tv: '<rect x="2" y="3" width="14" height="9.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="6" y1="15.3" x2="12" y2="15.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   home: '<path d="M2.5 8.5L9 3l6.5 5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 7.5V15h9V7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
@@ -8496,7 +8525,7 @@ function renderAdminSecurity(root) {
     (securityLog === null ? '<button type="button" class="btn btn-ghost" id="sec-log">Show the change log</button>'
       : securityLog.length ? '<div class="table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead><tbody>' + securityLog.map((e) =>
           "<tr><td>" + escapeHtml(new Date(e.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) + "</td><td>" + escapeHtml((e.who && e.who.name) || "—") + "</td><td>" +
-          escapeHtml({ setPassword: "Set a password", changeOwnPassword: "Changed their own password", resetAllStudents: "Reset all students’ passwords", signOut: "Signed someone out", movePasswords: "Moved passwords to the server", tvKey: "Connected a TV", pool: "Chipped into a pool", chazzan: "Recorded the chazzan", canteenBuy: "Bought at the canteen", canteenKey: "Connected the canteen tablet", canteenPair: "Connected the canteen tablet (code)", tvPair: "Connected a TV (code)" }[e.action] || e.action) +
+          escapeHtml({ setPassword: "Set a password", changeOwnPassword: "Changed their own password", resetAllStudents: "Reset all students’ passwords", signOut: "Signed someone out", movePasswords: "Moved passwords to the server", tvKey: "Connected a TV", pool: "Chipped into a pool", chazzan: "Recorded the chazzan", canteenBuy: "Bought at the canteen", canteenKey: "Connected the canteen tablet", canteenPair: "Connected the canteen tablet (code)", shluchimAdd: "Added a Shluchim Fund donation", shluchimRemove: "Removed a Shluchim Fund donation", shluchimHook: "Connected ShulConnect to the Shluchim Fund", tvPair: "Connected a TV (code)" }[e.action] || e.action) +
           (e.details && (e.details.name || e.details.title) ? " — " + escapeHtml(e.details.name || e.details.title) : "") + (e.details && e.details.amount ? " (" + num2(e.details.amount) + ")" : "") + (e.action === "canteenBuy" && e.details ? " — " + escapeHtml((e.details.items || []).map((l) => (l.qty > 1 ? l.qty + "× " : "") + l.name).join(", ")) + " (" + num2(e.details.total) + (e.details.method === "cash" ? " cash" : e.details.method === "coins" ? " physical coins" : "") + (e.details.via === "tablet" ? ", on the tablet" : "") + ")" : "") + "</td></tr>").join("") + "</tbody></table></div>"
       : '<p class="help-text">Nothing yet.</p>') + "</div>";
   root.innerHTML = html;
@@ -8769,6 +8798,7 @@ function staffRolePillsHtml(s) {
       : s.role === "family" ? '<span class="pill pill-muted">Family only</span>'
       : '<span class="pill pill-muted">Teacher</span>') +
     (s.familyAccess && s.role !== "family" ? ' <span class="pill pill-good" title="Sees the Family tab">Family</span>' : "") +
+    (s.shluchimAccess ? ' <span class="pill pill-good" title="Sees the Shluchim Fund tab">Shluchim Fund</span>' : "") +
     (s.canClockInOut ? ' <span class="pill pill-good" title="Sees a clock icon next to their profile to clock in/out, plus a Time Clock tab in their own nav with the full combined log">⏱ Time Clock</span>' : "");
 }
 function staffActionsHtml(s) {
@@ -8785,6 +8815,7 @@ function staffActionsHtml(s) {
     '<button class="btn btn-ghost btn-sm" data-staff-coins="' + s.id + '">Grant or charge TAG coins</button>' +
     '<button class="btn btn-ghost btn-sm" data-toggle-clock="' + s.id + '">' + (s.canClockInOut ? "Remove Time Clock access" : "Allow Time Clock access") + "</button>" +
     (s.role === "family" ? "" : '<button class="btn btn-ghost btn-sm" data-toggle-family="' + s.id + '">' + (s.familyAccess ? "Remove Family tab" : "Allow Family tab") + "</button>") +
+    (s.role === "family" || s.role === "admin" ? "" : '<button class="btn btn-ghost btn-sm" data-toggle-shluchim="' + s.id + '">' + (s.shluchimAccess ? "Remove Shluchim Fund access" : "Allow Shluchim Fund access") + "</button>") +
     '<button class="btn btn-ghost btn-sm" data-graduate-staff="' + s.id + '">Graduate</button>' +
     '<button class="btn btn-ghost btn-sm" data-delete-staff="' + s.id + '" style="color:var(--warn);">Delete</button>' +
     '<button class="btn btn-ghost btn-sm act-close" data-staff-menu-toggle="' + s.id + '">Close</button></div>';
@@ -9036,6 +9067,12 @@ function renderAdminStaff(root) {
     const s = next.staff.find((x) => x.id === id);
     const res = await saveState(next, { retry: flip });
     if (res.ok || res.local) { toast(s.familyAccess ? s.name + " now sees the Family tab." : s.name + " no longer sees the Family tab.", "good"); renderAll(); }
+  }));
+  root.querySelectorAll("[data-toggle-shluchim]").forEach((btn) => btn.addEventListener("click", async () => {
+    const id = btn.getAttribute("data-toggle-shluchim");
+    const res = await saveEdit((ns) => { const s = (ns.staff || []).find((x) => x.id === id); if (s) s.shluchimAccess = !s.shluchimAccess; return ns; });
+    const s = staffById(id);
+    if (res.ok || res.local) { toast(s && s.shluchimAccess ? s.name + " can now see the Shluchim Fund." : (s ? s.name : "They") + " can no longer see the Shluchim Fund.", "good"); renderAll(); }
   }));
   root.querySelectorAll("[data-delete-staff]").forEach((btn) => btn.addEventListener("click", () => {
     confirmDeleteStaffId = btn.getAttribute("data-delete-staff");
@@ -12028,7 +12065,7 @@ function renderAll() {
   // building its HTML/wiring, so restoring it right after is safe).
   const savedCanWrite = canWrite;
   if (previewing) canWrite = false;
-  ({ today: renderToday, ledger: renderLedger, overview: renderOverview, leaderboard: renderLeaderboard, timeclock: renderAdminTimeClock, participation: renderParticipation, admin: renderAdmin, tvdisplay: renderTvControl, balance: renderMyBalance, canteen: renderCanteen, chazzan: renderChazzanTab, family: renderFamily })[route](root, session);
+  ({ today: renderToday, ledger: renderLedger, overview: renderOverview, leaderboard: renderLeaderboard, timeclock: renderAdminTimeClock, participation: renderParticipation, admin: renderAdmin, tvdisplay: renderTvControl, balance: renderMyBalance, canteen: renderCanteen, shluchim: renderShluchim, chazzan: renderChazzanTab, family: renderFamily })[route](root, session);
   canWrite = savedCanWrite;
   updateLiveScheduleBadge(); // reflect the last known poll result immediately, don't wait for the next tick
   wireStudentLinks(root);
@@ -14291,6 +14328,89 @@ async function initKiosk() {
     if (e.key === "Enter") { if (buf.length >= 4) { kioskScanned(buf); e.preventDefault(); } buf = ""; return; }
     if (e.key.length === 1) buf += e.key;
   });
+}
+
+/* ================================================================
+   SHLUCHIM FUND -- donations from the ShulConnect "ShluchimFund" form, seen only by admins and
+   staff given "Shluchim Fund access" (Admin > Staff Accounts). Nothing here is in the shared data:
+   the page asks the server (api/shluchim.js) each time, and the server checks who's asking.
+   ================================================================ */
+const SH = { data: null, loading: false, error: null, at: 0, addOpen: false, bulkOpen: false, hookUrl: null, timer: null };
+const shMoney = (n) => "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 });
+async function shLoad(force) {
+  if (SH.loading || (!force && SH.data && Date.now() - SH.at < 60000)) return;
+  SH.loading = true;
+  const r = await callApi("shluchim", { action: "list" });
+  SH.loading = false; SH.at = Date.now();
+  if (r.ok) { SH.data = r; SH.error = null; } else SH.error = r.error;
+  if (currentRouteId === "shluchim") refreshViewOrDefer();
+}
+function renderShluchim(root, session) {
+  // Keep it fresh while it's open (new donations arrive from ShulConnect at any time).
+  clearInterval(SH.timer);
+  SH.timer = setInterval(() => { if (currentRouteId === "shluchim" && document.visibilityState === "visible") shLoad(true); else clearInterval(SH.timer); }, 60000);
+  if (!SH.data && !SH.error) shLoad(true);
+  const d = SH.data, admin = isAdmin(session);
+  let html = '<div class="page-head"><div><span class="eyebrow">Only for the shluchim</span><h1>Shluchim Fund</h1>' +
+    "<p>Every donation to the Shluchim Fund, as it comes in.</p></div>" +
+    '<button type="button" class="btn btn-ghost btn-sm" id="sh-refresh">' + (SH.loading ? "Refreshing…" : "Refresh") + "</button></div>";
+  if (SH.error && !d) { root.innerHTML = html + '<div class="card card-pad"><p>' + escapeHtml(SH.error) + "</p></div>"; wireShluchim(root); return; }
+  if (!d) { root.innerHTML = html + '<div class="card card-pad"><p class="help-text">Loading…</p></div>'; wireShluchim(root); return; }
+  const pctDone = d.goal ? Math.min(100, Math.round(d.total / d.goal * 100)) : 0;
+  html += '<div class="card sh-hero"><div class="sh-total"><span>Raised so far</span><b>' + shMoney(d.total) + "</b><small>from " + d.count + " donation" + (d.count === 1 ? "" : "s") + "</small></div>" +
+    (d.goal ? '<div class="sh-goal"><div class="sh-bar"><span style="width:' + pctDone + '%"></span></div><div class="sh-goal-txt"><b>' + pctDone + "%</b> of the " + shMoney(d.goal) + " goal" + (d.total < d.goal ? " · " + shMoney(d.goal - d.total) + " to go" : " — reached!") + "</div></div>" : "") + "</div>";
+  const check = d.donations.filter((x) => x.needsCheck);
+  if (admin && check.length) html += '<div class="card card-pad sh-check"><b>' + check.length + " donation" + (check.length === 1 ? "" : "s") + " from ShulConnect need a look</b><p class=\"help-text\">The name or amount didn’t come through. Remove it and add it by hand with the right details.</p></div>";
+  html += '<div class="card card-pad" style="margin-top:16px;"><div class="section-title">Donations</div>' +
+    (d.donations.length ? '<div class="sh-list">' + d.donations.map((x) => '<div class="sh-row' + (x.needsCheck ? " is-check" : "") + '"><div class="sh-who"><b>' + escapeHtml(x.name || "(no name)") + "</b><span>" + escapeHtml(fmtDateShort(x.date || "")) + (x.via && x.via !== "ShulConnect" ? " · " + escapeHtml(x.via) : "") + (x.note ? " · " + escapeHtml(x.note) : "") + "</span>" +
+      (x.needsCheck && admin && x.raw ? '<details class="help-text"><summary>What came in</summary><code>' + escapeHtml(x.raw) + "</code></details>" : "") + "</div>" +
+      '<div class="sh-amt">' + (x.amount ? shMoney(x.amount) : "?") + "</div>" + (admin ? '<button type="button" class="btn btn-ghost btn-sm sh-del" data-sh-remove="' + escapeHtml(x.id) + '" title="Remove">✕</button>' : "") + "</div>").join("") + "</div>"
+      : '<p class="help-text">No donations yet.</p>') + "</div>";
+  if (admin) {
+    html += '<div class="card card-pad" style="margin-top:16px;"><div class="section-title">Set up (admins only)</div>' +
+      '<p class="help-text" style="margin-top:-6px;">Who can see this page: admins, and staff with “Shluchim Fund access” (Admin › Staff Accounts › Actions).</p>' +
+      '<div class="sh-admin-row"><label for="sh-goal">Goal ($)</label><input type="number" id="sh-goal" min="0" step="1" inputmode="decimal" value="' + (d.goal || "") + '" placeholder="No goal"><button type="button" class="btn btn-ghost btn-sm" id="sh-goal-save">Save goal</button></div>' +
+      (SH.addOpen ? '<div class="sh-form"><div class="field-row"><div class="field"><label for="sh-name">Name</label><input type="text" id="sh-name" maxlength="80"></div><div class="field"><label for="sh-amt">Amount ($)</label><input type="number" id="sh-amt" min="0" step="0.01" inputmode="decimal"></div><div class="field"><label for="sh-date">Date</label><input type="date" id="sh-date" value="' + todayISO() + '"></div></div>' +
+          '<div class="field"><label for="sh-note">Note (optional)</label><input type="text" id="sh-note" maxlength="120" placeholder="e.g. cash, check #1042"></div><div class="pool-row"><button type="button" class="btn btn-primary btn-sm" id="sh-add">Add donation</button><button type="button" class="btn btn-ghost btn-sm" id="sh-add-close">Cancel</button></div></div>'
+        : SH.bulkOpen ? '<div class="sh-form"><div class="field"><label for="sh-lines">One per line: Name, amount, date</label><textarea id="sh-lines" rows="8" placeholder="Mordy Schron, 250, 2026-12-02&#10;Kamensky Family, 1800, 2026-11-24"></textarea></div><div class="pool-row"><button type="button" class="btn btn-primary btn-sm" id="sh-bulk">Add them</button><button type="button" class="btn btn-ghost btn-sm" id="sh-bulk-close">Cancel</button></div></div>'
+        : '<div class="pool-row" style="margin-top:10px;"><button type="button" class="btn btn-ghost btn-sm" id="sh-add-open">+ Add a donation by hand</button><button type="button" class="btn btn-ghost btn-sm" id="sh-bulk-open">+ Add several at once</button></div>') +
+      '<div class="tvc-sub" style="margin-top:16px;">ShulConnect</div><p class="help-text">' + (d.connected ? "Connected — new donations on the ShluchimFund form show up here by themselves." : "Not connected yet — new donations won’t show up by themselves.") + "</p>" +
+      (SH.hookUrl ? '<div class="pool-row"><input type="text" readonly id="sh-hook" value="' + escapeHtml(SH.hookUrl) + '" style="flex:1;min-width:200px;"><button type="button" class="btn btn-ghost btn-sm" id="sh-hook-copy">Copy</button></div><p class="help-text">In ShulConnect, add this as a webhook on the ShluchimFund form (Submission actions › Webhook, POST). Keep it private.</p>'
+        : '<button type="button" class="btn btn-ghost btn-sm" id="sh-hook-make">' + (d.connected ? "Make a new connection link" : "Make the connection link") + "</button>") + "</div>";
+  }
+  root.innerHTML = html;
+  wireShluchim(root);
+}
+function wireShluchim(root) {
+  const $ = (id) => document.getElementById(id);
+  const after = (r, msg) => { if (!r.ok) { toast(r.error, "warn"); return false; } if (msg) toast(msg, "good"); shLoad(true); return true; };
+  if ($("sh-refresh")) $("sh-refresh").addEventListener("click", () => { shLoad(true); renderAll(); });
+  if ($("sh-goal-save")) $("sh-goal-save").addEventListener("click", async () => after(await callApi("shluchim", { action: "goal", amount: Number($("sh-goal").value) || 0 }), "Goal saved."));
+  if ($("sh-add-open")) $("sh-add-open").addEventListener("click", () => { SH.addOpen = true; renderAll(); });
+  if ($("sh-add-close")) $("sh-add-close").addEventListener("click", () => { SH.addOpen = false; renderAll(); });
+  if ($("sh-bulk-open")) $("sh-bulk-open").addEventListener("click", () => { SH.bulkOpen = true; renderAll(); });
+  if ($("sh-bulk-close")) $("sh-bulk-close").addEventListener("click", () => { SH.bulkOpen = false; renderAll(); });
+  if ($("sh-add")) $("sh-add").addEventListener("click", async () => {
+    const r = await callApi("shluchim", { action: "add", name: $("sh-name").value, amount: Number($("sh-amt").value), date: $("sh-date").value, note: $("sh-note").value });
+    if (after(r, "Donation added.")) SH.addOpen = false;
+  });
+  if ($("sh-bulk")) $("sh-bulk").addEventListener("click", async () => {
+    const r = await callApi("shluchim", { action: "addMany", lines: $("sh-lines").value });
+    if (after(r, r.ok ? "Added " + r.added + " donation" + (r.added === 1 ? "" : "s") + "." : "")) SH.bulkOpen = false;
+  });
+  root.querySelectorAll("[data-sh-remove]").forEach((b) => b.addEventListener("click", async () => {
+    const x = ((SH.data || {}).donations || []).find((y) => y.id === b.getAttribute("data-sh-remove"));
+    if (!x || !window.confirm("Remove " + (x.name || "this donation") + " (" + shMoney(x.amount) + ") from the Shluchim Fund list? (It stays in ShulConnect.)")) return;
+    after(await callApi("shluchim", { action: "remove", id: x.id }), "Removed.");
+  }));
+  if ($("sh-hook-make")) $("sh-hook-make").addEventListener("click", async () => {
+    if ((SH.data || {}).connected && !window.confirm("Make a new link? The one already in ShulConnect will stop working until you replace it.")) return;
+    const r = await callApi("shluchim", { action: "hookKey" });
+    if (!r.ok) { toast(r.error, "warn"); return; }
+    SH.hookUrl = location.origin + "/api/shluchim?k=" + encodeURIComponent(r.key);
+    shLoad(true); renderAll();
+  });
+  if ($("sh-hook-copy")) $("sh-hook-copy").addEventListener("click", () => { const i = $("sh-hook"); i.select(); try { navigator.clipboard.writeText(i.value).then(() => toast("Copied.", "good")); } catch (e) { document.execCommand("copy"); } });
 }
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
