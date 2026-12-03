@@ -12,6 +12,11 @@
 //   remove { id }                         (admin)
 //   goal { amount }                       (admin) the goal for the progress bar (0 = none)
 //   hookKey {}                            (admin) a new key for ShulConnect's webhook (replaces the old)
+//   spend { item, amount, date, note, receipt }  record money spent from the fund -- anyone who can see
+//                                         it; receipt is an optional photo (a JPEG data URL, kept in
+//                                         shluchimReceipts/ so the list stays small)
+//   removeSpend { id }                    the person who recorded it, or an admin
+//   receipt { id }                        the receipt photo for one expense
 // From ShulConnect (the form's "webhook" submission action, POST /api/shluchim?k=<key>):
 //   the submission's answers -- the donor's name and the "donation_amount" -- are recorded, once per
 //   submission. Anything it can't read is still kept (with what came in) so an admin can fix it.
@@ -22,6 +27,8 @@ const S = require("./_server");
 const r2 = (n) => Math.round(Number(n) * 100) / 100;
 const col = () => fb.db().collection("shluchimDonations");
 const settingsRef = () => fb.db().collection("shluchimFund").doc("settings");
+const spendCol = () => fb.db().collection("shluchimExpenses");
+const receiptRef = (id) => fb.db().collection("shluchimReceipts").doc(id);
 const canSee = (me) => me.role === "admin" || (me.ptype === "staff" && !!me.rec.shluchimAccess);
 
 // Pull the donor's name, the amount and the submission id out of whatever ShulConnect sends.
@@ -91,8 +98,44 @@ module.exports = async (req, res) => {
       const sett = st.exists ? st.data() : {};
       const total = r2(donations.reduce((t, d) => t + (Number(d.amount) || 0), 0));
       const hook = await fb.db().collection("secrets").doc("shluchimHook").get();
+      const sp = await spendCol().orderBy("at", "desc").limit(2000).get();
+      const expenses = sp.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+      const spent = r2(expenses.reduce((t, x) => t + (Number(x.amount) || 0), 0));
       return S.send(res, 200, { ok: true, donations, total, count: donations.filter((d) => d.amount > 0).length, goal: Number(sett.goal) || 0,
-        connected: hook.exists && (hook.data().keyHashes || []).length > 0, isAdmin: me.role === "admin" });
+        expenses, spent, left: r2(total - spent),
+        connected: hook.exists && (hook.data().keyHashes || []).length > 0, isAdmin: me.role === "admin", me: { uid: me.uid } });
+    }
+    if (b.action === "spend") {
+      const item = String(b.item || "").trim().slice(0, 120), amount = r2(b.amount), note = String(b.note || "").trim().slice(0, 300);
+      if (!item) return S.send(res, 400, { ok: false, error: "Say what it was for." });
+      if (!(amount > 0)) return S.send(res, 400, { ok: false, error: "Enter how much it cost." });
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || "")) ? b.date : new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+      let receipt = null;
+      if (b.receipt) {
+        receipt = String(b.receipt);
+        if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(receipt)) return S.send(res, 400, { ok: false, error: "That receipt picture couldn’t be read — try another photo." });
+        if (receipt.length > 950000) return S.send(res, 400, { ok: false, error: "That receipt picture is too big." });
+      }
+      const id = "x_" + crypto.randomBytes(9).toString("hex");
+      if (receipt) await receiptRef(id).set({ data: receipt, at: Date.now() });
+      await spendCol().doc(id).set({ item, amount, date, note, at: Date.parse(date + "T12:00:00Z") || Date.now(), enteredAt: Date.now(), by: me.name, byUid: me.uid, hasReceipt: !!receipt });
+      await S.audit(who, "shluchimSpend", { item, amount });
+      return S.send(res, 200, { ok: true, id });
+    }
+    if (b.action === "removeSpend") {
+      const ref = spendCol().doc(String(b.id || "")), snap = await ref.get();
+      if (!snap.exists) return S.send(res, 404, { ok: false, error: "That’s already gone." });
+      const x = snap.data();
+      if (me.role !== "admin" && x.byUid !== me.uid) return S.send(res, 403, { ok: false, error: "Only whoever recorded it, or an admin, can remove it." });
+      await ref.delete();
+      await receiptRef(String(b.id)).delete().catch(() => {});
+      await S.audit(who, "shluchimSpendRemove", { item: x.item, amount: x.amount });
+      return S.send(res, 200, { ok: true });
+    }
+    if (b.action === "receipt") {
+      const snap = await receiptRef(String(b.id || "")).get();
+      if (!snap.exists) return S.send(res, 404, { ok: false, error: "No receipt picture for this one." });
+      return S.send(res, 200, { ok: true, data: snap.data().data });
     }
     if (me.role !== "admin") return S.send(res, 403, { ok: false, error: "Only an admin can change the Shluchim Fund." });
     const addOne = async (name, amount, date, note) => {
