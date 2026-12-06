@@ -2185,19 +2185,18 @@ function wirePools(root, session) {
    chazzanPeriodsForDate/hebrewDayInfoFor), not a fixed list -- Musaf only shows up on a day that
    actually has one. */
 const CHAZZAN_PERIODS = ["Shacharis", "Musaf", "Mincha", "Maariv"];
-// Periods where staff/teachers get marked right alongside the students, in the exact same grid
-// -- one save covers everybody instead of each staff member separately self-marking via "Mark
-// yourself" (see wireSelfMark). Eagle is a whole-group activity staff run together with the
-// students, so it's the one period this applies to; admins/teachers appear as extra rows in
+// Staff/teachers get marked right alongside the students, in the exact same grid, in EVERY class
+// (it started with Eagle) -- one save covers everybody instead of each staff member separately
+// self-marking via "Mark yourself" (see wireSelfMark). Admins/teachers appear as extra rows in
 // renderToday's roster (see buildTodayPatch, which routes a row tagged data-staff="1" to
-// state.staffAttendance/staffId instead of state.attendance/studentId). Limited-staff accounts
-// are deliberately left out here -- they're restricted to one specific class already, and if
-// that class happens to BE Eagle they still get their own private "Mark yourself" row, same as
-// any other period.
-const STAFF_ROSTER_PERIODS = ["Eagle"];
+// state.staffAttendance/staffId instead of state.attendance/studentId). Staff marks are never
+// shown to students: nothing a student can open (Leaderboard, My Balance, Chazzan, the TV) reads
+// staffAttendance. Left out: limited-staff accounts (restricted to one class; they keep their own
+// private "Mark yourself" row) and anyone set to "Leave out of marking" in Admin > Staff Accounts
+// (staff.noMarking -- e.g. the cleaner, who marks Cleanup but is never marked himself).
 function staffRosterForPeriod(period) {
-  if (!STAFF_ROSTER_PERIODS.includes(period)) return [];
-  return currentStaff().filter((s) => s.role === "admin" || s.role === "teacher").sort((a, b) => a.name.localeCompare(b.name));
+  if (!period) return [];
+  return currentStaff().filter((s) => (s.role === "admin" || s.role === "teacher") && !s.noMarking).sort((a, b) => a.name.localeCompare(b.name));
 }
 const CHAZZAN_COIN_TABLE = { Shacharis: 1, Mincha: 0.5, Maariv: 0.25, Musaf: 1 };
 // Sentinel "student id" for the second Chazzan slot meaning "a non-student (guest, staff,
@@ -2936,7 +2935,7 @@ function participationState() { return state.participation || newParticipationSt
 // candidate list participationRows filters down, and also what backs the "Removed from Lists"
 // section's names (a hidden person still needs their name looked up to show "Add Antonio back").
 function participationCandidates() {
-  const staffRows = currentStaff().filter((s) => s.role !== "family").sort((a, b) => a.name.localeCompare(b.name))
+  const staffRows = currentStaff().filter((s) => s.role !== "family" && !s.noMarking).sort((a, b) => a.name.localeCompare(b.name))
     .map((s) => ({ id: s.id, name: s.name, isStaff: true, isHeadStaff: isHeadStaffRecord(s) }));
   const studentRows = activeRoster().map((s) => ({ id: s.id, name: s.first + " " + s.last, isStaff: false, isHeadStaff: false }));
   return staffRows.concat(studentRows);
@@ -6030,13 +6029,13 @@ function renderToday(root, session) {
   // plain number fields, so it reads as "one more row of the same UI" instead of a bolted-on
   // form -- see wireSelfMark for how it drives those shared pieces against staffAttendance
   // instead of the roster's buildTodayPatch/attendance.
-  // Eagle (see STAFF_ROSTER_PERIODS) puts every admin/teacher in the roster grid below instead
+  // Every class (see staffRosterForPeriod) puts every admin/teacher in the roster grid below instead
   // of behind their own private row -- when that's true for the person currently signed in,
   // showing "Mark yourself" too would just be the same record editable from two places at once.
   const eagleStaff = staffRosterForPeriod(selectedPeriod);
   const hideSelfMarkForRoster = eagleStaff.some((s) => s.id === session.record.id);
   let selfMarkHtml = "";
-  if (canWrite && selectedPeriod && !hideSelfMarkForRoster) {
+  if (canWrite && selectedPeriod && !hideSelfMarkForRoster && !session.record.noMarking) {
     const staffId = session.record.id;
     const staffRec = staffSelfRecord(todayDate, staffId);
     const staffPair = (staffRec && staffRec.scores && staffRec.scores[selectedPeriod]) || [null, null];
@@ -6066,8 +6065,8 @@ function renderToday(root, session) {
     Object.keys(VIEW_LABELS).map((v) => '<button type="button" class="today-view-btn' + (todayView === v ? " active" : "") + '" data-view="' + v + '">' + VIEW_LABELS[v] + "</button>").join("") +
     "</div></div>";
 
-  // The roster grid can now mix real students with staff/teacher rows (Eagle -- see
-  // STAFF_ROSTER_PERIODS/eagleStaff above); one combined list keeps both view branches below
+  // The roster grid mixes real students with staff/teacher rows (see
+  // staffRosterForPeriod/eagleStaff above); one combined list keeps both view branches below
   // identical instead of duplicating the whole card-rendering block per entity type.
   const rosterEntities = roster.map((s) => ({ id: s.id, isStaff: false, nameHtml: studentLink(s) }))
     .concat(eagleStaff.map((st) => ({ id: st.id, isStaff: true,
@@ -8813,6 +8812,7 @@ function staffRolePillsHtml(s) {
       : '<span class="pill pill-muted">Teacher</span>') +
     (s.familyAccess && s.role !== "family" ? ' <span class="pill pill-good" title="Sees the Family tab">Family</span>' : "") +
     (s.shluchimAccess ? ' <span class="pill pill-good" title="Sees the Shluchim Fund tab">Shluchim Fund</span>' : "") +
+    (s.noMarking ? ' <span class="pill pill-muted" title="Not in any class grid or list to be marked">Not marked</span>' : "") +
     (s.canClockInOut ? ' <span class="pill pill-good" title="Sees a clock icon next to their profile to clock in/out, plus a Time Clock tab in their own nav with the full combined log">⏱ Time Clock</span>' : "");
 }
 function staffActionsHtml(s) {
@@ -8829,6 +8829,7 @@ function staffActionsHtml(s) {
     '<button class="btn btn-ghost btn-sm" data-staff-coins="' + s.id + '">Grant or charge TAG coins</button>' +
     '<button class="btn btn-ghost btn-sm" data-toggle-clock="' + s.id + '">' + (s.canClockInOut ? "Remove Time Clock access" : "Allow Time Clock access") + "</button>" +
     (s.role === "family" ? "" : '<button class="btn btn-ghost btn-sm" data-toggle-family="' + s.id + '">' + (s.familyAccess ? "Remove Family tab" : "Allow Family tab") + "</button>") +
+    (s.role === "family" ? "" : '<button class="btn btn-ghost btn-sm" data-toggle-nomark="' + s.id + '">' + (s.noMarking ? "Include in marking again" : "Leave out of marking") + "</button>") +
     (s.role === "family" || s.role === "admin" ? "" : '<button class="btn btn-ghost btn-sm" data-toggle-shluchim="' + s.id + '">' + (s.shluchimAccess ? "Remove Shluchim Fund access" : "Allow Shluchim Fund access") + "</button>") +
     '<button class="btn btn-ghost btn-sm" data-graduate-staff="' + s.id + '">Graduate</button>' +
     '<button class="btn btn-ghost btn-sm" data-delete-staff="' + s.id + '" style="color:var(--warn);">Delete</button>' +
@@ -9081,6 +9082,12 @@ function renderAdminStaff(root) {
     const s = next.staff.find((x) => x.id === id);
     const res = await saveState(next, { retry: flip });
     if (res.ok || res.local) { toast(s.familyAccess ? s.name + " now sees the Family tab." : s.name + " no longer sees the Family tab.", "good"); renderAll(); }
+  }));
+  root.querySelectorAll("[data-toggle-nomark]").forEach((btn) => btn.addEventListener("click", async () => {
+    const id = btn.getAttribute("data-toggle-nomark");
+    const res = await saveEdit((ns) => { const s = (ns.staff || []).find((x) => x.id === id); if (s) s.noMarking = !s.noMarking; return ns; });
+    const s = staffById(id);
+    if (res.ok || res.local) { toast(s && s.noMarking ? s.name + " is left out of every class and list to be marked." : (s ? s.name : "They") + " can be marked again.", "good"); renderAll(); }
   }));
   root.querySelectorAll("[data-toggle-shluchim]").forEach((btn) => btn.addEventListener("click", async () => {
     const id = btn.getAttribute("data-toggle-shluchim");
