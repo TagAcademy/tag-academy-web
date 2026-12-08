@@ -83,4 +83,41 @@ function itemsForShop(st) {
     .map((x) => ({ id: x.id, name: x.name, emoji: x.emoji || "", price: r2(x.price), cashPrice: typeof x.cashPrice === "number" ? r2(x.cashPrice) : null, stock: typeof x.stock === "number" ? x.stock : null, barcode: x.barcode || "" }));
 }
 
-module.exports = { buy, sellOther, itemsForShop };
+// A canteen-manager student (roster canteenManager, set by an admin) changing the items -- the same
+// edits an admin makes in the Canteen tab, checked here because students can't write the data
+// directly. Refunds and the tablet stay admin-only. op: "save" | "delete" | "restock" | "hide".
+function manage(st, op, p) {
+  st.canteen = st.canteen || {}; st.canteen.items = st.canteen.items || [];
+  const items = st.canteen.items;
+  const find = () => { const it = items.find((x) => x.id === p.id); if (!it) refuse("That item isn’t there anymore."); return it; };
+  if (op === "save") {
+    const name = String(p.name || "").trim().slice(0, 60);
+    if (!name) refuse("Give the item a name.");
+    const price = r2(p.price);
+    if (!(price >= 0) || price > 10000) refuse("Enter the price in TAG coins.");
+    const cashPrice = p.cashPrice === null || p.cashPrice === "" || p.cashPrice === undefined ? null : r2(p.cashPrice);
+    if (cashPrice !== null && !(cashPrice >= 0 && cashPrice <= 10000)) refuse("The cash price should be a number (or empty).");
+    const stock = p.stock === null || p.stock === "" || p.stock === undefined ? null : Math.floor(Number(p.stock));
+    if (stock !== null && !(stock >= 0 && stock <= 100000)) refuse("Stock should be a number (or empty).");
+    const fields = { name, emoji: String(p.emoji || "").trim().slice(0, 8), price, cashPrice, stock,
+      lowAt: Math.max(0, Math.min(1000, Math.floor(Number(p.lowAt) || 0))), barcode: String(p.barcode || "").trim().slice(0, 40) };
+    const existing = typeof p.id === "string" && items.find((x) => x.id === p.id);
+    if (existing) Object.assign(existing, fields);
+    else {
+      const id = typeof p.id === "string" && /^ci_[a-z0-9]{3,20}$/.test(p.id) ? p.id : "ci_" + Math.random().toString(36).slice(2, 9);
+      items.push(Object.assign({ id, active: true, createdAt: new Date().toISOString().slice(0, 10) }, fields));
+    }
+    return { what: (existing ? "edited " : "added ") + name };
+  }
+  if (op === "delete") { const it = find(); st.canteen.items = items.filter((x) => x !== it); return { what: "deleted " + it.name }; }
+  if (op === "restock") {
+    const it = find(), n = Math.floor(Number(p.n));
+    if (!(n > 0 && n <= 10000)) refuse("How many are you adding?");
+    it.stock = (typeof it.stock === "number" ? Math.max(0, it.stock) : 0) + n;
+    return { what: "added " + n + " " + it.name };
+  }
+  if (op === "hide") { const it = find(); it.active = it.active === false; return { what: (it.active ? "showed " : "hid ") + it.name }; }
+  refuse("Unknown change.");
+}
+
+module.exports = { buy, sellOther, itemsForShop, manage };

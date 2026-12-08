@@ -8538,7 +8538,7 @@ function renderAdminSecurity(root) {
     (securityLog === null ? '<button type="button" class="btn btn-ghost" id="sec-log">Show the change log</button>'
       : securityLog.length ? '<div class="table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead><tbody>' + securityLog.map((e) =>
           "<tr><td>" + escapeHtml(new Date(e.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) + "</td><td>" + escapeHtml((e.who && e.who.name) || "—") + "</td><td>" +
-          escapeHtml({ setPassword: "Set a password", changeOwnPassword: "Changed their own password", resetAllStudents: "Reset all students’ passwords", signOut: "Signed someone out", movePasswords: "Moved passwords to the server", tvKey: "Connected a TV", pool: "Chipped into a pool", chazzan: "Recorded the chazzan", canteenBuy: "Bought at the canteen", canteenKey: "Connected the canteen tablet", canteenPair: "Connected the canteen tablet (code)", shluchimAdd: "Added a Shluchim Fund donation", shluchimRemove: "Removed a Shluchim Fund donation", shluchimHook: "Connected ShulConnect to the Shluchim Fund", shluchimSpend: "Recorded Shluchim Fund spending", shluchimSpendRemove: "Removed Shluchim Fund spending", tvPair: "Connected a TV (code)" }[e.action] || e.action) +
+          escapeHtml({ setPassword: "Set a password", changeOwnPassword: "Changed their own password", resetAllStudents: "Reset all students’ passwords", signOut: "Signed someone out", movePasswords: "Moved passwords to the server", tvKey: "Connected a TV", pool: "Chipped into a pool", chazzan: "Recorded the chazzan", canteenBuy: "Bought at the canteen", canteenKey: "Connected the canteen tablet", canteenPair: "Connected the canteen tablet (code)", canteenManage: "Changed the canteen", shluchimAdd: "Added a Shluchim Fund donation", shluchimRemove: "Removed a Shluchim Fund donation", shluchimHook: "Connected ShulConnect to the Shluchim Fund", shluchimSpend: "Recorded Shluchim Fund spending", shluchimSpendRemove: "Removed Shluchim Fund spending", tvPair: "Connected a TV (code)" }[e.action] || e.action) +
           (e.details && (e.details.name || e.details.title) ? " — " + escapeHtml(e.details.name || e.details.title) : "") + (e.details && e.details.amount ? " (" + num2(e.details.amount) + ")" : "") + (e.action === "canteenBuy" && e.details ? " — " + escapeHtml((e.details.items || []).map((l) => (l.qty > 1 ? l.qty + "× " : "") + l.name).join(", ")) + " (" + num2(e.details.total) + (e.details.method === "cash" ? " cash" : e.details.method === "coins" ? " physical coins" : "") + (e.details.via === "tablet" ? ", on the tablet" : "") + ")" : "") + "</td></tr>").join("") + "</tbody></table></div>"
       : '<p class="help-text">Nothing yet.</p>') + "</div>";
   root.innerHTML = html;
@@ -9704,6 +9704,7 @@ function studentRow(s, archived) {
       '<button class="btn btn-ghost btn-sm" data-own-link data-student-link="' + s.id + '">Open record</button>' +
       '<button class="btn btn-ghost btn-sm" data-toggle="' + s.id + '">' + (archived ? "Re-enroll" : "Graduate") + '</button>' +
       '<button class="btn btn-ghost btn-sm" data-toggle-ta="' + s.id + '">' + (s.isTA ? "Remove Chazzan-granting permission" : "Allow to grant Chazzan coins") + '</button>' +
+      '<button class="btn btn-ghost btn-sm" data-toggle-cnmgr="' + s.id + '">' + (s.canteenManager ? "Remove canteen manager" : "Make canteen manager") + '</button>' +
       '<button class="btn btn-ghost btn-sm" data-reset-student="' + s.id + '">Reset pw</button>' +
       '<button class="btn btn-ghost btn-sm" data-delete-student="' + s.id + '" style="color:var(--warn);">Delete</button>' +
       '<button class="btn btn-ghost btn-sm" data-student-menu-toggle="' + s.id + '">Close</button>';
@@ -9837,6 +9838,12 @@ function renderAdminStudents(root) {
       if (graduate) callApi("admin", { action: "signOut", ptype: "student", id }); // signed out on every device too
       openStudentActionMenu = null; toast(rec.first + " " + rec.last + (graduate ? " graduated." : " re-enrolled."), "good"); renderAll();
     }
+  }));
+  root.querySelectorAll("[data-toggle-cnmgr]").forEach((btn) => btn.addEventListener("click", async () => {
+    const id = btn.getAttribute("data-toggle-cnmgr");
+    const res = await saveEdit((ns) => { const s = (ns.roster || []).find((x) => x.id === id); if (s) s.canteenManager = !s.canteenManager; return ns; });
+    const s = studentById(id);
+    if (res.ok || res.local) { toast(s && s.canteenManager ? s.first + " " + s.last + " can now manage the canteen items and stock." : (s ? s.first + " " + s.last : "They") + " no longer manages the canteen.", "good"); renderAll(); }
   }));
   root.querySelectorAll("[data-toggle-ta]").forEach((btn) => btn.addEventListener("click", async () => {
     const id = btn.getAttribute("data-toggle-ta");
@@ -13925,10 +13932,14 @@ const canteenCart = new Map(); // a student's cart on their own phone: item id -
 let canteenBusy = false;
 let cnAdminShop = false; // an admin buying for themselves instead of managing
 function myCanteenCoins(session) { return session.type === "student" ? studentStats(session.record.id).balance : staffStats(session.record.id).balance; }
+// An admin -- or the student an admin made canteen manager (roster canteenManager) -- gets the
+// managing page; the manager can change items and stock (through the server, api/student.js
+// "canteenManage") but not refund sales or connect the tablet.
+function isCanteenManager(session) { return isAdmin(session) || !!(session && session.type === "student" && session.record.canteenManager); }
 function renderCanteen(root, session) {
-  // A QR label scanned by an admin opens their own shop, not the setup page.
-  if (isAdmin(session) && canteenPendingId()) cnAdminShop = true;
-  if (isAdmin(session) && !cnAdminShop) renderCanteenAdmin(root, session);
+  // A QR label scanned by a manager opens their own shop, not the setup page.
+  if (isCanteenManager(session) && canteenPendingId()) cnAdminShop = true;
+  if (isCanteenManager(session) && !cnAdminShop) renderCanteenAdmin(root, session);
   else renderCanteenShop(root, session);
 }
 function renderCanteenShop(root, session) {
@@ -13941,7 +13952,7 @@ function renderCanteenShop(root, session) {
   }
   canteenCart.forEach((q, id) => { if (!items.some((x) => x.id === id)) canteenCart.delete(id); });
   const bal = myCanteenCoins(session);
-  let html = (isAdmin(session) ? '<button type="button" class="btn btn-ghost btn-sm" id="cn-back-manage" style="margin-bottom:12px;">← Back to managing the canteen</button>' : "") +
+  let html = (isCanteenManager(session) ? '<button type="button" class="btn btn-ghost btn-sm" id="cn-back-manage" style="margin-bottom:12px;">← Back to managing the canteen</button>' : "") +
     '<div class="page-head"><div style="display:flex;gap:14px;align-items:center;">' + coinBadge("lg") +
     '<div><span class="eyebrow">You have ' + num2(bal) + ' TAG coins</span><h1>Canteen</h1><p>Scan an item’s label or barcode, or tap it below — then buy it with your TAG coins.</p></div></div></div>';
   html += '<button type="button" class="btn btn-primary cn-scan-btn" id="cn-scan">📷 Scan an item</button>';
@@ -14044,7 +14055,7 @@ function renderCanteenAdmin(root, session) {
           '<button type="button" class="btn btn-ghost btn-sm" data-cn-hide="' + it.id + '">' + (hidden ? "Show to students" : "Hide") + "</button></div>") + "</div>";
   }).join("") + "</div></div>";
 
-  html += '<div class="card card-pad" style="margin-top:16px;"><div class="section-title">Canteen tablet</div>' +
+  if (isAdmin(session)) html += '<div class="card card-pad" style="margin-top:16px;"><div class="section-title">Canteen tablet</div>' +
     '<p class="help-text" style="margin-top:-6px;">A tablet left at the canteen: students (and staff) scan or tap what they’re buying, then type their own username and password to pay from their own TAG coins. A USB barcode scanner plugged into the tablet works too.</p>' +
     '<p class="help-text">On the tablet, open <b>' + escapeHtml(location.host + location.pathname.replace(/\/$/, "") + "/canteen") + '</b>. It shows a 6-character code — type it here. The tablet connects by itself and stays connected.</p>' +
     '<div class="pool-row"><input type="text" id="cn-pair-code" class="tvc-pair-input" maxlength="7" placeholder="K7P 4QX" autocapitalize="characters" autocomplete="off" spellcheck="false"><button type="button" class="btn btn-primary btn-sm" id="cn-pair">Connect</button></div>' +
@@ -14058,13 +14069,20 @@ function renderCanteenAdmin(root, session) {
       const who = x.studentId ? (st ? st.first + " " + st.last : "(removed)") : x.staffId ? (sf ? sf.name : "(removed)") + " (staff)" : "Someone";
       return '<div class="cn-sale"><span>' + escapeHtml(fmtDateShort(x.date)) + "</span><span><b>" + escapeHtml(who) + "</b> " + escapeHtml(x.what) + (x.via === "tablet" ? ' <span class="help-text">· tablet</span>' : "") + "</span>" +
         (x.refunded ? '<b class="help-text">' + (x.kind === "tag" ? "Refunded" : "Undone") + "</b>"
-          : "<b>" + escapeHtml(x.paid) + '</b><button type="button" class="btn btn-ghost btn-sm" data-cn-refund="' + x.id + '">' + (x.kind === "tag" ? "Refund" : "Undo") + "</button>") + "</div>";
+          : "<b>" + escapeHtml(x.paid) + "</b>" + (isAdmin(session) ? '<button type="button" class="btn btn-ghost btn-sm" data-cn-refund="' + x.id + '">' + (x.kind === "tag" ? "Refund" : "Undo") + "</button>" : "")) + "</div>";
     }).join("") : '<p class="help-text">No sales yet.</p>') + "</div>";
   root.innerHTML = html;
   wireCanteenAdmin(root, session);
 }
 function wireCanteenAdmin(root, session) {
   const $ = (id) => document.getElementById(id);
+  // Staff save the shared data themselves; the student canteen manager goes through the server.
+  const write = async (op, payload, mutate) => {
+    if (session.type !== "student") return saveEdit(mutate);
+    const r = await callApi("student", Object.assign({ action: "canteenManage", op }, payload));
+    if (!r.ok) toast(r.error, "warn");
+    return { ok: !!r.ok };
+  };
   const on = (sel, fn) => root.querySelectorAll(sel).forEach((b) => b.addEventListener("click", () => fn(b)));
   if ($("cn-new")) $("cn-new").addEventListener("click", () => { cnEdit = "new"; cnDraft = cnDraftFor("new"); renderAll(); });
   if ($("cn-shop")) $("cn-shop").addEventListener("click", () => { cnAdminShop = true; renderAll(); });
@@ -14092,7 +14110,7 @@ function wireCanteenAdmin(root, session) {
     if (clash && !window.confirm(clash.name + " already has this barcode. Use it for both anyway?")) return;
     const id = cnEdit === "new" ? uid("ci") : cnEdit;
     const fields = { name, emoji: d.emoji.trim(), price, cashPrice, stock, lowAt, barcode };
-    const res = await saveEdit((ns) => {
+    const res = await write("save", Object.assign({ id }, fields), (ns) => {
       ns.canteen = ns.canteen || {}; ns.canteen.items = ns.canteen.items || [];
       const it = ns.canteen.items.find((x) => x.id === id);
       if (it) Object.assign(it, fields);
@@ -14104,19 +14122,19 @@ function wireCanteenAdmin(root, session) {
   if ($("cn-delete")) $("cn-delete").addEventListener("click", async () => {
     const id = cnEdit, it = canteenItems().find((x) => x.id === id);
     if (!it || !window.confirm("Delete " + it.name + "? Past sales stay in everyone’s history. (To stop selling it for now, use Hide instead.)")) return;
-    const res = await saveEdit((ns) => { ns.canteen.items = (ns.canteen.items || []).filter((x) => x.id !== id); return ns; });
+    const res = await write("delete", { id }, (ns) => { ns.canteen.items = (ns.canteen.items || []).filter((x) => x.id !== id); return ns; });
     if (res.ok || res.local) { cnEdit = null; cnDraft = null; toast("Deleted.", "good"); renderAll(); }
   });
   on("[data-cn-restock]", (b) => { cnRestock = b.getAttribute("data-cn-restock") || null; renderAll(); setTimeout(() => { const n = $("cn-restock-n"); if (n) n.focus(); }, 0); });
   on("[data-cn-restock-add]", async (b) => {
     const id = b.getAttribute("data-cn-restock-add"), n = Math.floor(Number(($("cn-restock-n") || {}).value));
     if (!(n > 0)) { toast("How many are you adding?", "warn"); return; }
-    const res = await saveEdit((ns) => { const it = ((ns.canteen || {}).items || []).find((x) => x.id === id); if (it) it.stock = (typeof it.stock === "number" ? Math.max(0, it.stock) : 0) + n; return ns; });
+    const res = await write("restock", { id, n }, (ns) => { const it = ((ns.canteen || {}).items || []).find((x) => x.id === id); if (it) it.stock = (typeof it.stock === "number" ? Math.max(0, it.stock) : 0) + n; return ns; });
     if (res.ok || res.local) { cnRestock = null; toast("Added " + n + " to the stock.", "good"); renderAll(); }
   });
   on("[data-cn-hide]", async (b) => {
     const id = b.getAttribute("data-cn-hide");
-    await saveEdit((ns) => { const it = ((ns.canteen || {}).items || []).find((x) => x.id === id); if (it) it.active = it.active === false; return ns; });
+    await write("hide", { id }, (ns) => { const it = ((ns.canteen || {}).items || []).find((x) => x.id === id); if (it) it.active = it.active === false; return ns; });
     renderAll();
   });
   on("[data-cn-labels]", (b) => { const w = b.getAttribute("data-cn-labels"); printCanteenLabels(canteenItems().filter((x) => x.active !== false && (w === "all" || x.id === w))); });
