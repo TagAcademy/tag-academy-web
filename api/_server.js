@@ -36,7 +36,7 @@ async function caller(req) {
   const state = await readState();
   const rec = state && findPerson(state, tok.ptype, tok.pid);
   if (!rec || isGraduated(tok.ptype, rec)) throw Object.assign(new Error("This account can't do that anymore."), { status: 403 });
-  return { uid: tok.uid, ptype: tok.ptype, id: tok.pid, role: roleOf(tok.ptype, rec), rec, name: displayName(tok.ptype, rec) };
+  return { uid: tok.uid, ptype: tok.ptype, id: tok.pid, role: roleOf(tok.ptype, rec), rec, name: displayName(tok.ptype, rec), state };
 }
 
 // Change app/state in a transaction, the same way the app's own saves do: whatever `mutate`
