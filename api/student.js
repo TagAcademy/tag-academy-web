@@ -5,6 +5,8 @@
 //   avatar  { url }                       their own avatar ("gallery:<n>", or null for the default)
 //   pool    { poolId, amount }            chip into an open pool, never more than their balance
 //   chazzan { date, period, studentIds }  (TAs only) record who led davening, granting the coins
+//   canteenManage { op, ... }             (the canteen manager only) add / edit / restock / hide /
+//                                         delete canteen items (see _canteen.js manage)
 // Balances and Chazzan amounts are worked out with the app's own code (lib/appcode.js).
 const S = require("./_server");
 const { withState } = require("../lib/appcode");
@@ -43,6 +45,14 @@ module.exports = async (req, res) => {
         return st;
       });
       await S.audit(who, "pool", { poolId: b.poolId, title, amount });
+      return S.send(res, 200, { ok: true });
+    }
+
+    if (b.action === "canteenManage") {
+      if (!me.rec.canteenManager) return S.send(res, 403, { ok: false, error: "Only the canteen manager can change the canteen." });
+      let out = null;
+      await S.changeState((st) => { out = require("./_canteen").manage(st, String(b.op || ""), b); return st; });
+      await S.audit(who, "canteenManage", { name: out.what });
       return S.send(res, 200, { ok: true });
     }
 
