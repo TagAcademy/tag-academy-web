@@ -1833,6 +1833,10 @@ html.kiosk-mode #login-root, html.kiosk-mode #shell, html.kiosk-mode #tv-root { 
 .kiosk-check { width: 64px; height: 64px; margin: 0 auto 10px; border-radius: 50%; background: var(--good); color: #fff; font-size: 2.2rem; display: flex; align-items: center; justify-content: center; }
 .kiosk-pair-code { font-family: var(--font-display); font-size: 4.5rem; font-weight: 800; letter-spacing: .12em; margin: 18px 0 8px; color: var(--ink); line-height: 1; }
 .kiosk-center { max-width: 460px; margin: 15vh auto 0; text-align: center; }
+.kiosk-top-r { display: flex; gap: 10px; align-items: center; }
+.kiosk-manage-btn { padding: 14px 16px !important; font-size: 0.95rem !important; color: var(--muted); }
+.kiosk-manage .kiosk-title small { font-size: 1rem; color: var(--muted); font-weight: 600; }
+.kiosk-manage .page-head { margin-top: 4px; }
 .kiosk-exit { display: block; margin: 30px auto 0; background: none; border: none; color: var(--muted); font: inherit; font-size: 0.75rem; text-decoration: underline; cursor: pointer; }
 @media (max-width: 760px) { .kiosk-body { grid-template-columns: 1fr; } .kiosk-side { position: static; order: -1; } }
 /* ===================== Lists (see renderParticipation) ===================== */
@@ -2687,7 +2691,7 @@ function isViewBusy() {
   if (pointerDragActive) return true;
   if (document.querySelector(".note-popover:not([hidden])")) return true;
   if (document.querySelector(".src-slot.is-open")) return true;
-  const root = document.getElementById("view-root");
+  const root = document.getElementById(CANTEEN_MODE ? "kiosk-manage-view" : "view-root");
   const ae = document.activeElement;
   if (root && ae && root !== ae && root.contains(ae) && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) return true;
   return false;
@@ -12039,6 +12043,8 @@ function famOpenItem(id) {
    RENDER DISPATCH
    ================================================================ */
 function renderAll() {
+  // The canteen tablet draws its own screens; only its "Manage" mode uses the app's pages.
+  if (CANTEEN_MODE) { if (KIOSK.manage) kioskRenderManage(); return; }
   const shellEl = document.getElementById("shell");
   const loginEl = document.getElementById("login-root");
   if (authNeeded) {
@@ -14038,7 +14044,7 @@ function renderCanteenAdmin(root, session) {
 
   html += '<div class="card card-pad" style="margin-top:16px;"><div class="section-title">Items</div>';
   html += cnEdit === "new" ? cnFormHtml() : '<div class="pool-row" style="margin-bottom:12px;"><button type="button" class="btn btn-primary btn-sm" id="cn-new">+ Add item</button>' +
-    '<button type="button" class="btn btn-ghost btn-sm" id="cn-shop">🛒 Buy something myself</button>' +
+    (CANTEEN_MODE ? "" : '<button type="button" class="btn btn-ghost btn-sm" id="cn-shop">🛒 Buy something myself</button>') +
     (items.some((x) => x.active !== false) ? '<button type="button" class="btn btn-ghost btn-sm" data-cn-labels="all">🖨 Print QR labels</button>' : "") + "</div>";
   if (!items.length && cnEdit !== "new") html += '<p class="help-text">No items yet — add the first one.</p>';
   html += '<div class="cn-items">' + items.map((it) => {
@@ -14242,7 +14248,7 @@ function kioskRender() {
     return;
   }
   const items = KIOSK.items, total = cartTotal(KIOSK.cart, items);
-  let html = '<div class="kiosk"><div class="kiosk-top"><div class="kiosk-title">TAG Canteen</div><button type="button" class="btn btn-primary" id="k-scan">📷 Scan</button></div>';
+  let html = '<div class="kiosk"><div class="kiosk-top"><div class="kiosk-title">TAG Canteen</div><div class="kiosk-top-r"><button type="button" class="btn btn-ghost kiosk-manage-btn" id="k-manage">⚙ Manage</button><button type="button" class="btn btn-primary" id="k-scan">📷 Scan</button></div></div>';
   if (KIOSK.offline) html += '<div class="kiosk-banner">Can’t reach the server — check the Wi-Fi.</div>';
   if (KIOSK.msg) html += '<div class="kiosk-toast' + (KIOSK.msg.warn ? " warn" : "") + '">' + escapeHtml(KIOSK.msg.msg) + "</div>";
   html += '<div class="kiosk-body"><div class="kiosk-items">' + canteenGridHtml(items, KIOSK.cart) + "</div>" +
@@ -14253,6 +14259,13 @@ function kioskRender() {
       '<div class="field"><label for="k-pass">Password</label><input id="k-pass" type="password" autocomplete="off"></div>' +
       (KIOSK.payError ? '<p class="login-error" style="color:var(--warn);font-weight:600;">' + escapeHtml(KIOSK.payError) + "</p>" : "") +
       '<div class="pool-row"><button type="submit" class="btn btn-primary"' + (KIOSK.busy ? " disabled" : "") + ">" + (KIOSK.busy ? "Paying…" : "Pay") + '</button><button type="button" class="btn btn-ghost" id="k-pay-cancel">Back</button></div></form></div></div>';
+  }
+  if (KIOSK.stage === "mlogin") {
+    html += '<div class="modal-backdrop"><div class="modal"><h2>Manage the canteen</h2><p class="sub">For the canteen manager (or an admin). You’ll be signed out when you tap Done, or after 3 minutes without a tap.</p>' +
+      '<form id="k-m-form" autocomplete="off"><div class="field"><label for="k-m-user">Username</label><input id="k-m-user" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></div>' +
+      '<div class="field"><label for="k-m-pass">Password</label><input id="k-m-pass" type="password" autocomplete="off"></div>' +
+      (KIOSK.payError ? '<p class="login-error" style="color:var(--warn);font-weight:600;">' + escapeHtml(KIOSK.payError) + "</p>" : "") +
+      '<div class="pool-row"><button type="submit" class="btn btn-primary"' + (KIOSK.busy ? " disabled" : "") + ">" + (KIOSK.busy ? "Signing in…" : "Sign in") + '</button><button type="button" class="btn btn-ghost" id="k-m-cancel">Back</button></div></form></div></div>';
   }
   if (KIOSK.stage === "box") {
     const cash = KIOSK.method === "cash", amt = cash ? money(cartCash(KIOSK.cart, items)) : num2(total) + " physical TAG coin" + (total === 1 ? "" : "s");
@@ -14267,12 +14280,19 @@ function kioskRender() {
   }
   html += '<button type="button" class="kiosk-exit" id="k-exit">Exit canteen mode</button></div>';
   // Keep what's typed in the pay form across a re-draw.
-  const u = document.getElementById("k-user"), p = document.getElementById("k-pass");
-  const keep = u ? { u: u.value, p: p.value, focus: document.activeElement && document.activeElement.id } : null;
+  const keepIds = ["k-user", "k-pass", "k-m-user", "k-m-pass"], keep = {};
+  keepIds.forEach((id) => { const el = document.getElementById(id); if (el) keep[id] = el.value; });
+  const focusId = document.activeElement && document.activeElement.id;
   root.innerHTML = html;
-  if (keep && document.getElementById("k-user")) { document.getElementById("k-user").value = keep.u; document.getElementById("k-pass").value = keep.p; if (keep.focus && document.getElementById(keep.focus)) document.getElementById(keep.focus).focus(); }
+  keepIds.forEach((id) => { const el = document.getElementById(id); if (el && keep[id] !== undefined) el.value = keep[id]; });
+  if (focusId && document.getElementById(focusId)) document.getElementById(focusId).focus();
   wireCart(root, KIOSK.cart, items, () => { KIOSK.lastAct = Date.now(); kioskRender(); }, kioskSay);
   document.getElementById("k-scan").addEventListener("click", () => openScanner(kioskScanned, "Scan an item"));
+  document.getElementById("k-manage").addEventListener("click", () => { KIOSK.stage = "mlogin"; KIOSK.payError = null; kioskRender(); setTimeout(() => { const el = document.getElementById("k-m-user"); if (el) el.focus(); }, 0); });
+  const mCancel = document.getElementById("k-m-cancel");
+  if (mCancel) mCancel.addEventListener("click", () => { KIOSK.stage = "shop"; KIOSK.payError = null; kioskRender(); });
+  const mForm = document.getElementById("k-m-form");
+  if (mForm) mForm.addEventListener("submit", (e) => { e.preventDefault(); kioskManageLogin(document.getElementById("k-m-user").value.trim(), document.getElementById("k-m-pass").value); });
   root.querySelectorAll("[data-cn-buy]").forEach((buy) => buy.addEventListener("click", () => {
     KIOSK.method = buy.getAttribute("data-cn-buy"); KIOSK.payError = null; KIOSK.lastAct = Date.now();
     KIOSK.stage = KIOSK.method === "tag" ? "pay" : "box";
@@ -14339,6 +14359,51 @@ async function kioskPair() {
   };
   kioskPairTimer = setTimeout(check, 3000);
 }
+// "Manage" on the tablet: the canteen manager (a student an admin chose) or an admin signs in
+// with their own username and password, and gets the same managing page as on their own phone.
+// Signed out again on Done, or after 3 minutes with no tap -- the tablet is shared.
+async function kioskManageLogin(username, password) {
+  if (!username || !password) { KIOSK.payError = "Type your username and password."; kioskRender(); return; }
+  KIOSK.busy = true; KIOSK.payError = null; kioskRender();
+  const fail = async (msg) => { try { await firebaseAuth.signOut(); } catch (e) {} state = null; KIOSK.busy = false; KIOSK.payError = msg; kioskRender(); const pp = document.getElementById("k-m-pass"); if (pp) { pp.value = ""; pp.focus(); } };
+  const r = await callApi("login", { username, password });
+  if (!r.ok) return fail(r.error);
+  try {
+    await firebaseAuth.signInWithCustomToken(r.token);
+    const snap = await STATE_DOC.get();
+    state = snap.data();
+  } catch (e) { return fail("Couldn’t sign in — check the Wi-Fi and try again."); }
+  const rec = r.ptype === "staff" ? staffById(r.id) : studentById(r.id);
+  const session = rec && { type: r.ptype === "staff" ? "staff" : "student", record: rec };
+  if (!session || !isCanteenManager(session)) return fail("Only the canteen manager (or an admin) can manage the canteen here.");
+  KIOSK.busy = false; KIOSK.stage = "shop"; KIOSK.lastAct = Date.now();
+  KIOSK.manage = { id: r.id, ptype: session.type, unsub: STATE_DOC.onSnapshot((sn) => { if (sn.exists && KIOSK.manage) { state = sn.data(); refreshViewOrDefer(); } }, () => {}) };
+  cnEdit = null; cnDraft = null; cnRestock = null; cnAdminShop = false;
+  kioskRenderManage();
+}
+function kioskRenderManage() {
+  const root = document.getElementById("kiosk-root");
+  if (!root || !KIOSK.manage || !state) return;
+  const rec = KIOSK.manage.ptype === "staff" ? staffById(KIOSK.manage.id) : studentById(KIOSK.manage.id);
+  if (!rec) { kioskManageDone(); return; }
+  const session = { type: KIOSK.manage.ptype, record: rec };
+  if (!isCanteenManager(session)) { kioskManageDone(); return; } // permission taken away meanwhile
+  const pageY = window.scrollY;
+  root.innerHTML = '<div class="kiosk kiosk-manage"><div class="kiosk-top"><div class="kiosk-title">Managing the canteen <small>· ' + escapeHtml(session.type === "staff" ? rec.name : rec.first + " " + rec.last) + '</small></div><button type="button" class="btn btn-primary" id="k-m-done">Done — back to the shop</button></div><div id="kiosk-manage-view"></div></div>';
+  renderCanteenAdmin(document.getElementById("kiosk-manage-view"), session);
+  if (window.scrollY !== pageY) window.scrollTo(0, pageY);
+  document.getElementById("k-m-done").addEventListener("click", kioskManageDone);
+}
+async function kioskManageDone() {
+  const m = KIOSK.manage;
+  KIOSK.manage = null;
+  if (m && m.unsub) { try { m.unsub(); } catch (e) {} }
+  try { await firebaseAuth.signOut(); } catch (e) {}
+  state = null; cnEdit = null; cnDraft = null; cnRestock = null;
+  closeScanner();
+  await kioskLoadItems();
+  kioskReset();
+}
 async function initKiosk() {
   document.title = "TAG Canteen";
   try { KIOSK.key = new URLSearchParams(location.search).get("key") || localStorage.getItem(CANTEEN_KEY_KEY); } catch (e) {}
@@ -14353,12 +14418,15 @@ async function initKiosk() {
   // Fresh prices and stock every minute; a cart or pay screen left alone for 90 seconds clears.
   setInterval(async () => {
     if (KIOSK.key && KIOSK.stage === "shop") { await kioskLoadItems(); if (!document.getElementById("scan-backdrop")) kioskRender(); }
-    if ((KIOSK.cart.size || KIOSK.stage !== "shop") && Date.now() - KIOSK.lastAct > 90000 && !KIOSK.busy) kioskReset();
+    if (!KIOSK.manage && (KIOSK.cart.size || KIOSK.stage !== "shop") && Date.now() - KIOSK.lastAct > 90000 && !KIOSK.busy) kioskReset();
   }, 60000);
+  setInterval(() => { if (KIOSK.manage && Date.now() - KIOSK.lastAct > 180000) { kioskManageDone(); toast("Signed out of managing — the tablet is back to the shop."); } }, 15000);
   document.addEventListener("pointerdown", () => { KIOSK.lastAct = Date.now(); }, true);
   // A USB/Bluetooth barcode scanner types the code fast and presses Enter.
   let buf = "", last = 0;
   document.addEventListener("keydown", (e) => {
+    KIOSK.lastAct = Date.now();
+    if (KIOSK.manage) return; // typing in the managing page, not scanning into the cart
     const t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
     const now = Date.now();
