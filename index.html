@@ -1728,6 +1728,9 @@ html.tv-mode #tv-root { display: block; }
 .staff-card-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .85rem; color: var(--muted); }
 .staff-card-meta b { color: var(--ink); }
 .staff-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.student-edit-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+.student-edit-row .field { margin: 0; min-width: 150px; }
+.student-edit-row .staff-card-actions { padding-bottom: 2px; }
 .staff-card-actions .act-list { width: 100%; min-width: 0; }
 .staff-card-actions .act-list .btn { min-height: 44px; }
 .staff-card .field { margin: 0; }
@@ -2884,23 +2887,37 @@ const STATE_DOC = db.collection("app").doc("state");
 
 let state = null; // set once loadState() resolves
 
+// Never get stuck on "Loading…": ask Firestore directly, and if that hasn't answered in a few
+// seconds, also ask the app's own server (api/state.js) -- whichever comes back first wins.
+function withTimeout(p, ms, msg) { return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg || "Timed out")), ms))]); }
+async function serverState(revOnly) {
+  const r = await callApi("state", { revOnly: !!revOnly });
+  if (!r.ok) throw new Error(r.error || "The server didn’t answer.");
+  return revOnly ? (r.rev || 0) : r.state;
+}
 async function loadState() {
-  const snap = await STATE_DOC.get();
-  if (!snap.exists) throw new Error("No school data found.");
-  state = snap.data();
+  const direct = STATE_DOC.get().then((snap) => { if (!snap.exists) throw new Error("No school data found."); diagStats.loadVia = diagStats.loadVia || "direct"; return snap.data(); });
+  const viaServer = new Promise((res) => setTimeout(res, 4000)).then(() => serverState(false)).then((d) => { diagStats.loadVia = diagStats.loadVia || "server"; return d; });
+  const data = await withTimeout(Promise.any([direct, viaServer]), 40000, "Loading took too long.");
+  if (!data) throw new Error("No school data found.");
+  state = data;
 }
 // A call to the app's server (api/<name>.js), signed with this person's Firebase pass.
 // Resolves to the server's answer, or { ok: false, error } -- never throws.
 async function callApi(name, payload) {
+  // Never wait forever: 45 seconds at most (a receipt photo on a slow connection fits).
+  const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = setTimeout(() => { if (ctl) ctl.abort(); }, 45000);
   try {
     const u = firebaseAuth.currentUser;
-    const tok = u ? await u.getIdToken() : null;
-    const r = await fetch("/api/" + name, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, tok ? { Authorization: "Bearer " + tok } : {}), body: JSON.stringify(payload || {}) });
+    const tok = u ? await withTimeout(u.getIdToken(), 15000, "sign-in check timed out") : null;
+    const r = await fetch("/api/" + name, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, tok ? { Authorization: "Bearer " + tok } : {}), body: JSON.stringify(payload || {}), signal: ctl ? ctl.signal : undefined });
     let d = null;
     try { d = await r.json(); } catch (e) {}
     if (!d) return { ok: false, error: "The server didn’t answer (" + r.status + "). Check the internet connection." };
     return d;
   } catch (e) { return { ok: false, error: "Couldn’t reach the server — check the internet connection." }; }
+  finally { clearTimeout(timer); }
 }
 // Set a password on the server (passwords are never kept in the shared data). Used when adding an
 // account and for "Reset password". Shows a warning and returns false if it didn't work.
@@ -3816,7 +3833,7 @@ function diagnosticsReportText() {
   lines.push("Online: " + navigator.onLine + (navigator.connection && navigator.connection.effectiveType ? " (" + navigator.connection.effectiveType + ")" : ""));
   if (bytes != null) lines.push("Shared data size: ~" + Math.round(bytes / 1024) + " KB of " + Math.round(FIRESTORE_DOC_LIMIT_BYTES / 1024) + " KB (" + Math.round(bytes / FIRESTORE_DOC_LIMIT_BYTES * 100) + "%)");
   if (state) Object.keys(state).forEach((k) => { const b = jsonBytes(state[k]); lines.push("  " + k + ": ~" + Math.round((b || 0) / 1024) + " KB" + (Array.isArray(state[k]) ? " (" + state[k].length + " items)" : "")); });
-  lines.push("Load time: " + (diagStats.loadMs != null ? Math.round(diagStats.loadMs) + " ms" : "n/a"));
+  lines.push("Load time: " + (diagStats.loadMs != null ? Math.round(diagStats.loadMs) + " ms" : "n/a") + (diagStats.loadVia ? " (via " + diagStats.loadVia + ")" : ""));
   const times = diagStats.saves.map((x) => x.ms);
   if (times.length) lines.push("Recent saves (" + times.length + "): avg " + Math.round(times.reduce((a, b) => a + b, 0) / times.length) + " ms, slowest " + Math.max.apply(null, times) + " ms, failed " + diagStats.saves.filter((x) => !x.ok).length);
   const sq = readSheetQueue(), sst = readSheetStatus();
@@ -3890,7 +3907,16 @@ function saveState(newState, opts) {
   if (TV_MODE) { logProblem("tv-readonly", "Blocked a save attempt in TV mode.", true); return Promise.resolve({ ok: false, code: "tv-readonly" }); }
   if (opts.stashKey) stashDraft(opts.stashKey, opts.stashData);
   const ourRev = (state && state._rev) || 0;
-  const run = saveQueue.then(() => saveStateNow(newState, opts, ourRev));
+  // A save stuck on a dead connection must never hold up every save after it: give up on it after
+  // 30 seconds and say so (if it does finish later, Firestore still applies it safely).
+  const run = saveQueue.then(() => withTimeout(saveStateNow(newState, opts, ourRev), 30000, "save-timeout").catch((err) => {
+    if (err && err.message === "save-timeout") {
+      logProblem("save-timeout", "A save took over 30 s and was given up on.");
+      toast("Couldn’t save — the connection is slow or stuck. Check the internet and try again.", "warn");
+      return { ok: false, code: "timeout" };
+    }
+    throw err;
+  }));
   saveQueue = run.catch(() => {});
   return run;
 }
@@ -9684,42 +9710,60 @@ let editingStudentId = null;
 // screen was stretching every roster row to 150px+ even though most of that height was an
 // off-screen (horizontally-scrolled) cell.
 let openStudentActionMenu = null;
-function studentRow(s, archived) {
-  if (editingStudentId === s.id) {
-    return "<tr>" +
-      '<td><input type="text" id="edit-last-' + s.id + '" value="' + escapeHtml(s.last) + '" style="width:100%;"></td>' +
-      '<td><input type="text" id="edit-first-' + s.id + '" value="' + escapeHtml(s.first) + '" style="width:100%;"></td>' +
-      '<td class="num">' + escapeHtml(s.username || "—") + '</td><td class="num">' + passwordCellHtml(s.password, "student:" + s.id) + "</td>" +
-      '<td class="num"><input type="number" id="edit-yob-' + s.id + '" value="' + (s.yearOfBirth ? escapeHtml(String(s.yearOfBirth)) : "") + '" placeholder="e.g. 2013" style="width:88px;"></td><td>' +
-      (archived ? '<span class="pill pill-muted">Graduated' + escapeHtml(graduatedSince(s)) + "</span>" : '<span class="pill pill-good">Active</span>') +
-      '</td><td class="sticky-col-r" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
-      '<button class="btn btn-primary btn-sm" data-save-student="' + s.id + '">Save</button>' +
-      '<button class="btn btn-ghost btn-sm" data-cancel-edit-student="' + s.id + '">Cancel</button>' +
-      "</td></tr>";
-  }
-  let actions;
-  if (confirmDeleteStudentId === s.id) {
-    actions = '<span style="color:var(--warn);font-weight:600;">Delete permanently?</span> ' +
-      '<button class="btn btn-danger btn-sm" data-confirm-delete-student="' + s.id + '">Yes, delete everything</button>' +
-      '<button class="btn btn-ghost btn-sm" data-cancel-delete-student="' + s.id + '">Cancel</button>';
-  } else if (openStudentActionMenu === s.id) {
-    actions = '<button class="btn btn-ghost btn-sm" data-view-as-student="' + s.id + '">View as</button>' +
-      '<button class="btn btn-ghost btn-sm" data-edit-student="' + s.id + '">Edit</button>' +
-      '<button class="btn btn-ghost btn-sm" data-own-link data-student-link="' + s.id + '">Open record</button>' +
-      '<button class="btn btn-ghost btn-sm" data-toggle="' + s.id + '">' + (archived ? "Re-enroll" : "Graduate") + '</button>' +
-      '<button class="btn btn-ghost btn-sm" data-toggle-ta="' + s.id + '">' + (s.isTA ? "Remove Chazzan-granting permission" : "Allow to grant Chazzan coins") + '</button>' +
-      '<button class="btn btn-ghost btn-sm" data-toggle-cnmgr="' + s.id + '">' + (s.canteenManager ? "Remove canteen manager" : "Make canteen manager") + '</button>' +
-      '<button class="btn btn-ghost btn-sm" data-reset-student="' + s.id + '">Reset pw</button>' +
-      '<button class="btn btn-ghost btn-sm" data-delete-student="' + s.id + '" style="color:var(--warn);">Delete</button>' +
-      '<button class="btn btn-ghost btn-sm" data-student-menu-toggle="' + s.id + '">Close</button>';
-  } else {
-    actions = '<button class="btn btn-ghost btn-sm" data-student-menu-toggle="' + s.id + '">Actions ' + icon("chevron") + "</button>";
-  }
-  return "<tr><td>" + escapeHtml(s.last) + "</td><td>" + escapeHtml(s.first) + '</td><td class="num">' + escapeHtml(s.username || "—") + '</td><td class="num">' + passwordCellHtml(s.password, "student:" + s.id) + '</td><td class="num">' + (s.yearOfBirth ? escapeHtml(String(s.yearOfBirth)) : "—") + "</td><td>" +
-    (archived ? '<span class="pill pill-muted">Graduated' + escapeHtml(graduatedSince(s)) + "</span>" : '<span class="pill pill-good">Active</span>') +
+// A student in Admin > Students, laid out exactly like Staff Accounts: a table row on a computer,
+// a full-width card on a phone (see studentListHtml), role tags next to the name, and every option
+// behind one "Actions" button that opens a list (studentActionsHtml).
+function studentPillsHtml(s, archived) {
+  return (archived ? '<span class="pill pill-muted">Graduated' + escapeHtml(graduatedSince(s)) + "</span>" : '<span class="pill pill-good">Active</span>') +
     (s.isTA ? ' <span class="pill pill-gold" title="Can record who led davening and grant their Chazzan bonus coins, from their own My Balance page">★ TA (Chazzan)</span>' : "") +
-    '</td><td class="sticky-col-r" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
-    actions + "</td></tr>";
+    (s.canteenManager ? ' <span class="pill pill-good" title="Manages the canteen items and stock, on their phone or the canteen tablet">🛒 Canteen manager</span>' : "");
+}
+function studentActionsHtml(s, archived) {
+  if (confirmDeleteStudentId === s.id) {
+    return '<div class="act-list"><span style="color:var(--warn);font-weight:600;">Delete ' + escapeHtml(s.first + " " + s.last) + " permanently, with all their history?</span>" +
+      '<button class="btn btn-danger btn-sm" data-confirm-delete-student="' + s.id + '">Yes, delete everything</button>' +
+      '<button class="btn btn-ghost btn-sm" data-cancel-delete-student="' + s.id + '">Cancel</button></div>';
+  }
+  if (openStudentActionMenu !== s.id) return '<button class="btn btn-ghost btn-sm" data-student-menu-toggle="' + s.id + '">Actions ' + icon("chevron") + "</button>";
+  return '<div class="act-list">' +
+    '<button class="btn btn-ghost btn-sm" data-view-as-student="' + s.id + '">View as</button>' +
+    '<button class="btn btn-ghost btn-sm" data-own-link data-student-link="' + s.id + '">Open record</button>' +
+    '<button class="btn btn-ghost btn-sm" data-edit-student="' + s.id + '">Edit name or year of birth</button>' +
+    '<button class="btn btn-ghost btn-sm" data-reset-student="' + s.id + '">Reset password</button>' +
+    '<button class="btn btn-ghost btn-sm" data-toggle-ta="' + s.id + '">' + (s.isTA ? "Remove Chazzan-granting permission" : "Allow to grant Chazzan coins") + "</button>" +
+    '<button class="btn btn-ghost btn-sm" data-toggle-cnmgr="' + s.id + '">' + (s.canteenManager ? "Remove canteen manager" : "Make canteen manager") + "</button>" +
+    '<button class="btn btn-ghost btn-sm" data-toggle="' + s.id + '">' + (archived ? "Re-enroll" : "Graduate") + "</button>" +
+    '<button class="btn btn-ghost btn-sm" data-delete-student="' + s.id + '" style="color:var(--warn);">Delete</button>' +
+    '<button class="btn btn-ghost btn-sm act-close" data-student-menu-toggle="' + s.id + '">Close</button></div>';
+}
+function studentEditFieldsHtml(s) {
+  return '<div class="field"><label for="edit-first-' + s.id + '">First name</label><input type="text" id="edit-first-' + s.id + '" value="' + escapeHtml(s.first) + '"></div>' +
+    '<div class="field"><label for="edit-last-' + s.id + '">Last name</label><input type="text" id="edit-last-' + s.id + '" value="' + escapeHtml(s.last) + '"></div>' +
+    '<div class="field"><label for="edit-yob-' + s.id + '">Year of birth</label><input type="number" id="edit-yob-' + s.id + '" value="' + (s.yearOfBirth ? escapeHtml(String(s.yearOfBirth)) : "") + '" placeholder="e.g. 2013"></div>';
+}
+function studentEditButtonsHtml(s) {
+  return '<button class="btn btn-primary btn-sm" data-save-student="' + s.id + '">Save</button>' +
+    '<button class="btn btn-ghost btn-sm" data-cancel-edit-student="' + s.id + '">Cancel</button>';
+}
+// The whole list (or the graduated list): cards on a phone, a table otherwise -- the same as staff.
+function studentListHtml(list, archived) {
+  const phone = window.matchMedia("(max-width: 700px)").matches;
+  if (!list.length) return '<p class="help-text">' + (archived ? "No graduated students." : "No students yet.") + "</p>";
+  const coins = (s) => num2(studentStats(s.id).balance);
+  if (phone) {
+    return '<div class="staff-cards">' + list.map((s) => editingStudentId === s.id
+      ? '<div class="staff-card">' + studentEditFieldsHtml(s) + '<div class="staff-card-actions">' + studentEditButtonsHtml(s) + "</div></div>"
+      : '<div class="staff-card"><div class="staff-card-head"><b>' + escapeHtml(s.first + " " + s.last) + "</b>" + studentPillsHtml(s, archived) + "</div>" +
+        '<div class="staff-card-meta"><span>Username <b class="num">' + escapeHtml(s.username || "—") + "</b></span><span>Password " + passwordCellHtml(s.password, "student:" + s.id) + "</span>" +
+        (s.yearOfBirth ? "<span>Born <b>" + escapeHtml(String(s.yearOfBirth)) + "</b></span>" : "") + "<span>TAG coins <b>" + coins(s) + "</b></span></div>" +
+        '<div class="staff-card-actions">' + studentActionsHtml(s, archived) + "</div></div>").join("") + "</div>";
+  }
+  return '<div class="table-wrap"><table><thead><tr><th>Name</th><th>Username</th><th>Password</th><th>Born</th><th>Status</th><th class="num">TAG coins</th><th class="sticky-col-r"></th></tr></thead><tbody>' +
+    list.map((s) => editingStudentId === s.id
+      ? '<tr><td colspan="7"><div class="student-edit-row">' + studentEditFieldsHtml(s) + '<div class="staff-card-actions">' + studentEditButtonsHtml(s) + "</div></div></td></tr>"
+      : "<tr><td>" + escapeHtml(s.last + ", " + s.first) + '</td><td class="num">' + escapeHtml(s.username || "—") + '</td><td class="num">' + passwordCellHtml(s.password, "student:" + s.id) +
+        '</td><td class="num">' + (s.yearOfBirth ? escapeHtml(String(s.yearOfBirth)) : "—") + "</td><td>" + studentPillsHtml(s, archived) + '</td><td class="num">' + coins(s) + "</td>" +
+        '<td class="sticky-col-r">' + studentActionsHtml(s, archived) + "</td></tr>").join("") + "</tbody></table></div>";
 }
 function renderAdminStudents(root) {
   let html = '<div class="card card-pad"><div class="section-title">Add a student</div><div class="field-row">' +
@@ -9761,16 +9805,11 @@ function renderAdminStudents(root) {
   const activeStudents = state.roster.filter((s) => s.active !== false).sort((a, b) => (a.last + a.first).localeCompare(b.last + b.first));
   const archivedStudents = state.roster.filter((s) => s.active === false).sort((a, b) => (a.last + a.first).localeCompare(b.last + b.first));
 
-  html += '<div class="card card-pad"><div class="table-wrap"><table><thead><tr><th>Last</th><th>First</th><th>Username</th><th>Password</th><th>Born</th><th>Status</th><th class="sticky-col-r"></th></tr></thead><tbody>';
-  activeStudents.forEach((s) => { html += studentRow(s, false); });
-  html += "</tbody></table></div>";
+  html += '<div class="card card-pad staff-list-card">' + studentListHtml(activeStudents, false);
   html += '<button class="btn btn-ghost btn-sm" id="archived-toggle" style="margin-top:12px;">' +
     (showArchivedStudents ? "Hide" : "Show") + " graduated students (" + archivedStudents.length + ")</button>";
   if (showArchivedStudents) {
-    html += '<div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Last</th><th>First</th><th>Username</th><th>Password</th><th>Born</th><th>Status</th><th class="sticky-col-r"></th></tr></thead><tbody>';
-    if (archivedStudents.length) archivedStudents.forEach((s) => { html += studentRow(s, true); });
-    else html += '<tr><td colspan="7" class="help-text">No graduated students.</td></tr>';
-    html += "</tbody></table></div>" +
+    html += '<div style="margin-top:10px;">' + studentListHtml(archivedStudents, true) + "</div>" +
       '<p class="help-text">Graduated students are off Today, the leaderboards, Lists and the TV, and can’t sign in. Their attendance, TAG coins and report stay — open a record from its Actions menu. Re-enroll brings them back with the same account.</p>';
   }
   html += "</div>";
@@ -9810,7 +9849,7 @@ function renderAdminStudents(root) {
     }
   });
   // "Open record" (Actions menu) -- this view redraws itself when the menu opens, so wire it here.
-  root.querySelectorAll(".sticky-col-r [data-student-link]").forEach((btn) => btn.addEventListener("click", () => {
+  root.querySelectorAll(".act-list [data-student-link]").forEach((btn) => btn.addEventListener("click", () => {
     viewingStudentId = btn.getAttribute("data-student-link"); openStudentActionMenu = null;
     sdScope = "all"; sdAnchor = todayISO(); sdFrom = todayISO(); sdTo = todayISO(); sdClassFilter = null; sdCalAnchor = todayISO();
     renderAll();
@@ -9887,11 +9926,9 @@ function renderAdminStudents(root) {
     const first = firstInput ? firstInput.value.trim() : "";
     const yobRaw = yobInput ? yobInput.value.trim() : "";
     if (!last || !first) { toast("Enter both a first and last name.", "warn"); return; }
-    const newState = JSON.parse(JSON.stringify(state));
-    const rec = newState.roster.find((s) => s.id === id);
-    if (rec) { rec.last = last; rec.first = first; rec.yearOfBirth = yobRaw ? Number(yobRaw) : null; }
     editingStudentId = null;
-    const res = await saveState(newState);
+    // Re-applied on top of anyone else's save made at the same moment (saveEdit), not refused.
+    const res = await saveEdit((ns) => { const rec = ns.roster.find((s) => s.id === id); if (rec) { rec.last = last; rec.first = first; rec.yearOfBirth = yobRaw ? Number(yobRaw) : null; } return ns; });
     if (res.ok || res.local) { toast("Updated name to " + first + " " + last + ".", "good"); renderAll(); }
     else { editingStudentId = id; renderAdminStudents(root); }
   }));
@@ -12198,7 +12235,7 @@ async function startApp() {
     await loadState();
     clearTimeout(stallTimer);
     diagStats.loadMs = performance.now() - loadStartedAt;
-    if (diagStats.loadMs > 5000) logProblem("slow-load", "Loading the shared data took " + (diagStats.loadMs / 1000).toFixed(1) + " s", true);
+    if (diagStats.loadMs > 5000) logProblem("slow-load", "Loading the shared data took " + (diagStats.loadMs / 1000).toFixed(1) + " s (via " + (diagStats.loadVia || "?") + ")", true);
   } catch (e) {
     clearTimeout(stallTimer);
     console.error("Could not connect to Firebase:", e);
@@ -12209,15 +12246,19 @@ async function startApp() {
     if (loginEl) loginEl.innerHTML = '<div class="login-wrap"><div class="login-card"><p class="sub" style="text-align:center;color:var(--warn);">Couldn’t connect — check your internet connection and reload the page.</p></div></div>';
     return;
   }
-  // One-time data fixes only ever run from a staff device (students can't change the shared data).
-  const me = currentSession();
-  if (me && me.type === "staff") {
-    try { await migrateGcBonusLedgerEntries(); } catch (e) { console.error("GC Bonus migration failed:", e); }
-    try { await migrateInlineAvatars(); } catch (e) { console.error("Avatar migration failed:", e); }
-    try { await migrateShabbosShacharisChazzan(); } catch (e) { console.error("Chazzan migration failed:", e); }
-  }
+  // Show the page and start live updates first -- nothing below may hold them up.
   renderAll();
   listenForLiveUpdates();
+  // One-time data fixes only ever run from a staff device (students can't change the shared data),
+  // in the background: they save, and a slow connection must never keep the page from showing.
+  const me = currentSession();
+  if (me && me.type === "staff") {
+    (async () => {
+      try { await migrateGcBonusLedgerEntries(); } catch (e) { console.error("GC Bonus migration failed:", e); }
+      try { await migrateInlineAvatars(); } catch (e) { console.error("Avatar migration failed:", e); }
+      try { await migrateShabbosShacharisChazzan(); } catch (e) { console.error("Chazzan migration failed:", e); }
+    })();
+  }
 }
 // With several people marking attendance at once, everyone's copy of `state` needs to stay
 // current on its own -- not just right after this device's own saves -- or two people looking
@@ -12251,7 +12292,9 @@ function listenForLiveUpdates() {
   // doesn't spam retries) heals a channel that errored out on its own; the visibility/online
   // listeners and the periodic catch-up poll below heal the far more common case where it
   // stalls silently and never calls the error handler at all.
-  let retryDelay = 2000;
+  let retryDelay = 2000, unsub = null;
+  // Reconnect the live updates from scratch (see syncNow: used when they've quietly stalled).
+  liveResubscribe = () => { try { if (unsub) unsub(); } catch (e) {} unsub = subscribe(); };
   function subscribe() {
     return STATE_DOC.onSnapshot((snap) => {
       retryDelay = 2000;
@@ -12260,11 +12303,11 @@ function listenForLiveUpdates() {
     }, (err) => {
       console.error("Live sync error:", err);
       logProblem("live-sync-error", (err && err.code ? err.code + ": " : "") + (err && err.message ? err.message : "unknown"), true);
-      setTimeout(subscribe, retryDelay);
+      setTimeout(() => { unsub = subscribe(); }, retryDelay);
       retryDelay = Math.min(retryDelay * 2, 30000);
     });
   }
-  subscribe();
+  unsub = subscribe();
 
   // Belt-and-suspenders beyond the push-based listener above: catch up with one plain fetch
   // the moment a backgrounded tab is looked at again (below) or the network comes back, instead
@@ -12295,17 +12338,33 @@ function listenForLiveUpdates() {
   // (Skipped while the tab/app is in the background: each catch-up downloads the WHOLE shared
   // document, and the visibilitychange listener above already does one the moment it's looked
   // at again, so there's nothing to gain from a phone in a pocket refetching it every 20s.)
-  setInterval(() => { if (document.visibilityState === "visible") syncNow(); }, 20000);
+  setInterval(() => { if (document.visibilityState === "visible") syncNow(); }, 45000);
   // Google Sheet backup: drain whatever was left waiting from an earlier session, and keep
   // retrying anything that couldn't be sent (offline, script down) every half minute.
   scheduleSheetFlush(8000);
   setInterval(() => { sheetSyncFlush(); }, 30000);
   window.addEventListener("online", () => scheduleSheetFlush(1500));
 }
-function syncNow() {
-  STATE_DOC.get().then((snap) => {
-    if (snap.exists) applyIncomingState(snap.data());
-  }).catch((err) => { console.error("Live sync catch-up failed:", err); logProblem("sync-failed", (err && err.code ? err.code + ": " : "") + (err && err.message ? err.message : "unknown"), true); });
+// The catch-up check: a tiny "what's the latest save number?" from the server -- NOT the whole
+// shared data (that used to be downloaded again every 20 seconds). Only if this device has fallen
+// behind -- the live updates quietly stalled -- does it fetch the data and reconnect them.
+let liveResubscribe = null, syncBusy = false;
+async function syncNow() {
+  if (syncBusy || !state || TV_MODE) return;
+  syncBusy = true;
+  try {
+    const rev = await withTimeout(serverState(true), 15000);
+    if (rev <= (state._rev || 0)) return;
+    // Give the live update a moment -- it may simply be on its way.
+    await new Promise((r) => setTimeout(r, 3000));
+    if (rev <= (state._rev || 0)) return;
+    logProblem("live-stalled", "Live updates had fallen behind (" + (state._rev || 0) + " < " + rev + ") — caught up and reconnected.", true);
+    if (liveResubscribe) liveResubscribe();
+    const data = await withTimeout(serverState(false), 30000);
+    applyIncomingState(data);
+  } catch (err) {
+    logProblem("sync-failed", (err && err.message ? err.message : "unknown"), true);
+  } finally { syncBusy = false; }
 }
 /* ================================================================
    TV DISPLAY: hallway-TV mode (opened with ?tv=1 or #tv) + the admin "TV Display" control tab.
