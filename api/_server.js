@@ -19,6 +19,25 @@ const credRef = (ptype, id) => fb.db().collection("creds").doc(uidFor(ptype, id)
 const stateRef = () => fb.db().collection("app").doc("state");
 
 async function readState() { const s = await stateRef().get(); return s.exists ? s.data() : null; }
+// Older attendance lives month by month in attendanceArchive/{YYYY-MM} once an admin turns that on
+// (see ARCH in index.html); settings.archiveV lists the months. Balances need every record.
+async function readArchives(main) {
+  const v = (main && main.settings && main.settings.archiveV) || {}, out = {};
+  await Promise.all(Object.keys(v).map(async (ym) => { const s = await fb.db().collection("attendanceArchive").doc(ym).get(); if (s.exists) out[ym] = s.data(); }));
+  return out;
+}
+// app/state + the archived months = everything (a record is never in both; ids are checked anyway).
+function withArchives(main, arch) {
+  const months = Object.keys(arch || {}).sort();
+  if (!main || !months.length) return main;
+  const ids = (list) => new Set((list || []).map((r) => r && r.id));
+  const haveA = ids(main.attendance), haveS = ids(main.staffAttendance), a = [], st = [];
+  months.forEach((ym) => {
+    (arch[ym].attendance || []).forEach((r) => { if (!haveA.has(r.id)) a.push(r); });
+    (arch[ym].staffAttendance || []).forEach((r) => { if (!haveS.has(r.id)) st.push(r); });
+  });
+  return Object.assign({}, main, { attendance: a.concat(main.attendance || []), staffAttendance: st.concat(main.staffAttendance || []) });
+}
 function findPerson(state, ptype, id) { return ((ptype === "staff" ? state.staff : state.roster) || []).find((r) => r.id === id) || null; }
 function isGraduated(ptype, rec) { return ptype === "staff" ? rec.graduated === true : rec.active === false; }
 function roleOf(ptype, rec) { return ptype === "staff" ? (STAFF_ROLES.includes(rec.role) ? rec.role : "teacher") : "student"; }
@@ -42,12 +61,18 @@ async function caller(req) {
 // Change app/state in a transaction, the same way the app's own saves do: whatever `mutate`
 // returns is written back with _rev one higher, so every open device picks it up. `mutate` may
 // throw an Error with .status to refuse (nothing is written then).
+// `mutate` sees every attendance record (older months included, for balances); the server never
+// changes attendance, so app/state is written back with its own attendance untouched.
 async function changeState(mutate) {
+  const arch = await readArchives(await readState());
   return fb.db().runTransaction(async (tx) => {
     const snap = await tx.get(stateRef());
     if (!snap.exists) throw Object.assign(new Error("No data found."), { status: 500 });
     const cur = snap.data();
-    const next = mutate(JSON.parse(JSON.stringify(cur)));
+    const next = mutate(withArchives(JSON.parse(JSON.stringify(cur)), arch));
+    next.attendance = cur.attendance || [];
+    next.staffAttendance = cur.staffAttendance || [];
+    if (cur.settings && cur.settings.archiveV) next.settings = Object.assign({}, next.settings || {}, { archiveV: cur.settings.archiveV, archiveOn: cur.settings.archiveOn });
     next._rev = (cur._rev || 0) + 1;
     tx.set(stateRef(), next);
     return next;
@@ -106,4 +131,4 @@ async function keyOk(name, key) {
 
 function fail(res, e) { send(res, e.status || 500, { ok: false, error: e.status ? e.message : "Something went wrong on the server." }); if (!e.status) console.error(e); }
 
-module.exports = { STAFF_ROLES, send, body, uidFor, credRef, stateRef, readState, findPerson, isGraduated, roleOf, displayName, caller, changeState, hashPassword, checkPassword, sha256, audit, fail, verifyLogin, keyOk };
+module.exports = { STAFF_ROLES, send, body, uidFor, credRef, stateRef, readState, findPerson, isGraduated, roleOf, displayName, caller, changeState, hashPassword, checkPassword, sha256, audit, fail, verifyLogin, keyOk, readArchives, withArchives };

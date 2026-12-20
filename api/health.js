@@ -20,7 +20,8 @@ module.exports = async (req, res) => {
     const parts = {};
     Object.keys(s).forEach((k) => { parts[k] = kb(s[k]); });
     const biggest = Object.entries(parts).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => k + " " + v + " KB");
-    res.status(200).json({ ok: true, project: sa.project_id, staff: (s.staff || []).length, students: (s.roster || []).length, sizeKB: kb(s), limitKB: 1024, biggest });
+    res.status(200).json({ ok: true, project: sa.project_id, staff: (s.staff || []).length, students: (s.roster || []).length, sizeKB: kb(s), limitKB: 1024, biggest,
+      olderMonthsSeparate: !!(s.settings && s.settings.archiveOn), monthsArchived: Object.keys((s.settings && s.settings.archiveV) || {}).length });
   } catch (e) {
     res.status(200).json({ ok: false, project: sa.project_id, problem: "Couldn't read the data: " + (e.message || String(e)).slice(0, 200) });
   }
