@@ -2886,6 +2886,90 @@ const db = firebase.firestore();
 const STATE_DOC = db.collection("app").doc("state");
 
 let state = null; // set once loadState() resolves
+/* ---------- older attendance, kept month by month (the "slowness fix") ----------
+   app/state is one Firestore document every device downloads in full on every change, with a
+   hard 1 MB limit, and attendance was most of it. Once an admin turns this on (Admin > Security,
+   settings.archiveOn), attendance and staff marks from before LAST month live in their own
+   documents, attendanceArchive/{YYYY-MM}, and app/state keeps only the last two months.
+   - In memory nothing changes: `state.attendance` / `state.staffAttendance` still hold every
+     record (mergeArch), so every page, stat, report and the Google Sheet see everything.
+   - settings.archiveV = { "YYYY-MM": n } says which months are archived and each one's version.
+     A device downloads a month only when its version changed, and keeps a copy in localStorage.
+   - Saving (archSplit, inside the same transaction as app/state): records older than the cutoff
+     go to their month's document -- written only if that month actually changed -- and a month
+     this device hasn't loaded is never written (its records stay where they are), so nothing can
+     be lost. Rolling a month into the archive happens on its own, on the first save after the
+     month turns over. */
+const ARCH = { months: {}, error: null }; // { "YYYY-MM": { v, json } } -- json: { attendance, staffAttendance }
+let lastMain = null; // the latest app/state document itself (without the older months)
+const ARCH_CACHE_PREFIX = "tag_arch_v1:";
+function archRef(ym) { return db.collection("attendanceArchive").doc(ym); }
+function archVersions(main) { return (main && main.settings && main.settings.archiveV) || {}; }
+// The first day of last month: anything before it is "older".
+function archCutoff() { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-01"; }
+function archLoaded(ym, v) {
+  if (ARCH.months[ym] && ARCH.months[ym].v === v) return true;
+  try { // this device's saved copy
+    const raw = localStorage.getItem(ARCH_CACHE_PREFIX + ym);
+    if (raw) { const c = JSON.parse(raw); if (c && c.v === v && typeof c.json === "string") { ARCH.months[ym] = c; return true; } }
+  } catch (e) {}
+  return false;
+}
+function archStore(ym, doc) {
+  const rec = { v: doc.v, json: JSON.stringify({ attendance: doc.attendance || [], staffAttendance: doc.staffAttendance || [] }) };
+  ARCH.months[ym] = rec;
+  try { localStorage.setItem(ARCH_CACHE_PREFIX + ym, JSON.stringify(rec)); } catch (e) { /* full: it's only a speed-up */ }
+}
+function archClearCache() { try { Object.keys(localStorage).filter((k) => k.startsWith(ARCH_CACHE_PREFIX)).forEach((k) => localStorage.removeItem(k)); } catch (e) {} ARCH.months = {}; }
+function archMissing(main) { const v = archVersions(main); return Object.keys(v).filter((ym) => !archLoaded(ym, v[ym])); }
+// Download the archived months this device doesn't have (or has an older version of).
+async function archFetch(main) {
+  const v = archVersions(main), need = archMissing(main);
+  if (!need.length) { ARCH.error = null; return true; }
+  try {
+    await Promise.all(need.map(async (ym) => { const snap = await archRef(ym).get(); if (snap.exists) archStore(ym, snap.data()); }));
+    ARCH.error = archMissing(main).length ? "Some older attendance hasn’t loaded yet." : null;
+  } catch (e) {
+    ARCH.error = "Older attendance couldn’t load — balances and reports may be missing older marks. Reload to try again.";
+    logProblem("archive-load", (e && e.code ? e.code + ": " : "") + (e && e.message ? e.message : "unknown"));
+  }
+  return !ARCH.error;
+}
+// app/state + the archived months this device has = everything, as one state object.
+function mergeArch(main) {
+  if (!main) return main;
+  const v = archVersions(main), months = Object.keys(v).sort();
+  if (!months.length) return main;
+  const a = [], st = [];
+  months.forEach((ym) => { if (archLoaded(ym, v[ym])) { const m = JSON.parse(ARCH.months[ym].json); a.push(...(m.attendance || [])); st.push(...(m.staffAttendance || [])); } });
+  return Object.assign({}, main, { attendance: a.concat(main.attendance || []), staffAttendance: st.concat(main.staffAttendance || []) });
+}
+// Split a full state for saving: { main: what goes in app/state, writes: [{ ym, doc }] archive months to write }.
+function archSplit(full) {
+  const settings = full.settings || {};
+  if (!settings.archiveOn) return { main: full, writes: [] };
+  const cutoff = archCutoff(), v = Object.assign({}, settings.archiveV || {});
+  const byMonth = {}, keepA = [], keepS = [];
+  const sort = (arr, keep, kind) => (arr || []).forEach((r) => {
+    const ym = String((r && r.date) || "").slice(0, 7);
+    if (r && r.date && r.date < cutoff && /^\d{4}-\d{2}$/.test(ym)) (byMonth[ym] = byMonth[ym] || { attendance: [], staffAttendance: [] })[kind].push(r);
+    else keep.push(r);
+  });
+  sort(full.attendance, keepA, "attendance"); sort(full.staffAttendance, keepS, "staffAttendance");
+  // An archived month that's loaded here but now has no records at all (e.g. a student deleted).
+  Object.keys(v).forEach((ym) => { if (!byMonth[ym] && archLoaded(ym, v[ym])) byMonth[ym] = { attendance: [], staffAttendance: [] }; });
+  const writes = [];
+  Object.keys(byMonth).sort().forEach((ym) => {
+    const m = byMonth[ym];
+    if (v[ym] && !archLoaded(ym, v[ym])) { keepA.push(...m.attendance); keepS.push(...m.staffAttendance); return; } // not loaded here: never overwrite it
+    const json = JSON.stringify({ attendance: m.attendance, staffAttendance: m.staffAttendance });
+    if (v[ym] && ARCH.months[ym] && ARCH.months[ym].json === json) return; // unchanged
+    v[ym] = (v[ym] || 0) + 1;
+    writes.push({ ym, doc: { v: v[ym], month: ym, attendance: m.attendance, staffAttendance: m.staffAttendance, at: Date.now() } });
+  });
+  const main = Object.assign({}, full, { attendance: keepA, staffAttendance: keepS, settings: Object.assign({}, settings, { archiveV: v }) });
+  return { main, writes };
+}
 
 // Never get stuck on "Loading…": ask Firestore directly, and if that hasn't answered in a few
 // seconds, also ask the app's own server (api/state.js) -- whichever comes back first wins.
@@ -2893,14 +2977,19 @@ function withTimeout(p, ms, msg) { return Promise.race([p, new Promise((_, rej) 
 async function serverState(revOnly) {
   const r = await callApi("state", { revOnly: !!revOnly });
   if (!r.ok) throw new Error(r.error || "The server didn’t answer.");
-  return revOnly ? (r.rev || 0) : r.state;
+  if (revOnly) return r.rev || 0;
+  Object.keys(r.archives || {}).forEach((ym) => archStore(ym, r.archives[ym])); // older months come along
+  return r.state;
 }
 async function loadState() {
   const direct = STATE_DOC.get().then((snap) => { if (!snap.exists) throw new Error("No school data found."); diagStats.loadVia = diagStats.loadVia || "direct"; return snap.data(); });
   const viaServer = new Promise((res) => setTimeout(res, 4000)).then(() => serverState(false)).then((d) => { diagStats.loadVia = diagStats.loadVia || "server"; return d; });
   const data = await withTimeout(Promise.any([direct, viaServer]), 40000, "Loading took too long.");
   if (!data) throw new Error("No school data found.");
-  state = data;
+  // Older months: from this device's copy, or downloaded now if they changed (see ARCH).
+  if (archMissing(data).length) { try { await withTimeout(archFetch(data), 25000); } catch (e) { ARCH.error = "Older attendance is taking long to load — balances may be missing older marks for now."; } }
+  lastMain = data;
+  state = mergeArch(data);
 }
 // A call to the app's server (api/<name>.js), signed with this person's Firebase pass.
 // Resolves to the server's answer, or { ok: false, error } -- never throws.
@@ -3957,7 +4046,7 @@ async function saveStateNow(newState, opts, ourRev) {
       let toWrite;
       if (serverData && serverRev !== ourRev) {
         if (opts.retry) {
-          toWrite = opts.retry(serverData);
+          toWrite = opts.retry(mergeArch(serverData));
         } else {
           // No way to safely recompute a full-document write against newer data we haven't seen
           // -- bail out without writing anything, and let the caller ask the person to try again.
@@ -3969,11 +4058,15 @@ async function saveStateNow(newState, opts, ourRev) {
         toWrite = newState;
       }
       toWrite._rev = serverRev + 1;
-      tx.set(STATE_DOC, toWrite);
-      return toWrite;
+      // Older months go to their own documents, in this same transaction (see archSplit).
+      const split = archSplit(toWrite);
+      split.writes.forEach((w) => tx.set(archRef(w.ym), w.doc));
+      tx.set(STATE_DOC, split.main);
+      return split;
     });
     if (conflicted) {
-      state = conflictState;
+      lastMain = conflictState;
+      state = mergeArch(conflictState);
       recordSaveTiming(performance.now() - saveStartedAt, false);
       logProblem("conflict", "A save was skipped because someone else saved first, and this kind of change can't be re-applied automatically.");
       toast("Someone else just saved changes, so we didn't overwrite them — we've pulled in the latest data. Please try your save again.", "warn");
@@ -3983,8 +4076,11 @@ async function saveStateNow(newState, opts, ourRev) {
     // Keep our in-memory copy in sync with what we just saved -- otherwise the next
     // edit in this session would clone the old (pre-save) state and silently undo
     // whatever this save just changed.
-    try { sheetNoteChanges(state, written); } catch (e) { logProblem("sheet-backup", "change detection: " + (e && e.message), true); }
-    state = written;
+    written.writes.forEach((w) => archStore(w.ym, w.doc));
+    lastMain = written.main;
+    const full = mergeArch(written.main);
+    try { sheetNoteChanges(state, full); } catch (e) { logProblem("sheet-backup", "change detection: " + (e && e.message), true); }
+    state = full;
     clearDraft(opts.stashKey);
     recordSaveTiming(performance.now() - saveStartedAt, true);
     scheduleSheetFlush();
@@ -4401,6 +4497,7 @@ let viewAsSession = null; // { type: "staff" | "student", id }
 function exitViewAs() { viewAsSession = null; renderAll(); }
 function logout() {
   localStorage.removeItem(SESSION_KEY);
+  archClearCache(); // this device's copy of older attendance goes with the person signing out
   viewingStudentId = null;
   currentRouteId = null;
   try { sessionStorage.removeItem(ROUTE_STORAGE_KEY); } catch (e) {}
@@ -8560,6 +8657,17 @@ function renderAdminSecurity(root) {
         '<button type="button" class="btn btn-primary" id="sec-move"' + (securityBusy ? " disabled" : "") + ">" + (securityBusy ? "Moving…" : "Move passwords to the server") + "</button>"
       : '<p class="help-text" style="margin-top:-6px;color:var(--good);font-weight:700;">✓ No passwords are stored in the shared data. They’re kept scrambled on the server; use Reset password to give someone a new one.</p>') +
     "</div>";
+  // The slowness fix (see ARCH): move older attendance into month-by-month documents.
+  const sizeKB = Math.round(JSON.stringify(lastMain || state).length / 1024);
+  const archOn = !!(state.settings || {}).archiveOn, nMonths = Object.keys(archVersions(lastMain || state)).length;
+  html += '<div class="card card-pad"><div class="section-title">Make the app faster</div>' +
+    (archOn
+      ? '<p class="help-text" style="margin-top:-6px;color:var(--good);font-weight:700;">✓ On. Older attendance is kept month by month (' + nMonths + " month" + (nMonths === 1 ? "" : "s") + " so far); the main record is " + sizeKB + " KB of its 1,024 KB limit. New months move over by themselves.</p>" +
+        (ARCH.error ? '<p class="help-text" style="color:var(--warn);">' + escapeHtml(ARCH.error) + "</p>" : "")
+      : '<p class="help-text" style="margin-top:-6px;">The main record every device downloads is <b>' + sizeKB + " KB</b> of its 1,024 KB limit — attendance is most of it. This keeps attendance from before last month in separate month-by-month records, so the app loads and saves faster and never hits the limit. Nothing is deleted: every page, balance, report and the Google Sheet still count everything.</p>" +
+        '<ol class="help-text" style="padding-left:18px;"><li>In Firebase › Firestore Database › Rules, paste the updated rules (from the app’s <code>firestore.rules</code> file — it adds one line for <code>attendanceArchive</code>) and tap <b>Publish</b>.</li><li>Make sure everyone has reloaded the app since the last update.</li><li>Tap the button below. It checks the rules first.</li></ol>' +
+        '<button type="button" class="btn btn-primary" id="sec-arch-on"' + (securityBusy ? " disabled" : "") + ">" + (securityBusy ? "Working…" : "Turn on") + "</button>") +
+    "</div>";
   html += '<div class="card card-pad"><div class="section-title">Backup</div>' +
     '<p class="help-text" style="margin-top:-6px;">Download a copy of all the app’s data — students, staff, attendance, TAG coins, Time Clock, Lists, Family — as one file to keep somewhere safe.</p>' +
     '<button type="button" class="btn btn-ghost" id="sec-backup">Download backup</button></div>';
@@ -8580,6 +8688,23 @@ function renderAdminSecurity(root) {
     securityBusy = false;
     if (r.ok) toast("Done — " + r.moved + " passwords moved. A backup was saved first.", "good"); else toast("Didn’t work: " + r.error, "warn");
     renderAll();
+  });
+  const archBtn = document.getElementById("sec-arch-on");
+  if (archBtn) archBtn.addEventListener("click", async () => {
+    if (!window.confirm("Move attendance from before last month into month-by-month records? Nothing is deleted. (Paste and publish the new Firebase rules first.)")) return;
+    securityBusy = true; renderAdminSecurity(root);
+    try { // the rules must allow it, or saves would start failing
+      await archRef("_check").set({ at: Date.now() });
+      await archRef("_check").delete();
+    } catch (e) {
+      securityBusy = false; renderAdminSecurity(root);
+      toast(e && e.code === "permission-denied" ? "The Firebase rules don’t allow it yet — paste the new rules in Firebase and tap Publish, then try again." : "Couldn’t check the rules: " + ((e && e.message) || "unknown error"), "warn");
+      return;
+    }
+    const res = await saveEdit((ns) => { ns.settings = ns.settings || {}; ns.settings.archiveOn = true; return ns; });
+    securityBusy = false;
+    if (res.ok) toast("Done — older attendance is now kept month by month (" + Object.keys(archVersions(lastMain)).length + " months moved).", "good");
+    renderAdminSecurity(root);
   });
   document.getElementById("sec-backup").addEventListener("click", async () => {
     let family = null;
@@ -12235,6 +12360,7 @@ async function startApp() {
     await loadState();
     clearTimeout(stallTimer);
     diagStats.loadMs = performance.now() - loadStartedAt;
+    if (ARCH.error) setTimeout(() => toast(ARCH.error, "warn"), 1500);
     if (diagStats.loadMs > 5000) logProblem("slow-load", "Loading the shared data took " + (diagStats.loadMs / 1000).toFixed(1) + " s (via " + (diagStats.loadVia || "?") + ")", true);
   } catch (e) {
     clearTimeout(stallTimer);
@@ -12281,8 +12407,11 @@ function applyIncomingState(incoming) {
   if (state && (incoming._rev || 0) < (state._rev || 0)) return;
   // Lists edits still on their way to the server stay on screen on top of the newer data.
   if (ptLocalOps.size) ptReapplyLocal(incoming);
-  state = incoming;
+  lastMain = incoming;
+  state = mergeArch(incoming);
   refreshViewOrDefer();
+  // A month that was just archived or changed somewhere else: fetch it, then show it.
+  if (archMissing(incoming).length) archFetch(incoming).then(() => { if (lastMain === incoming) { state = mergeArch(incoming); refreshViewOrDefer(); } });
 }
 function listenForLiveUpdates() {
   // A phone's screen turning off, a laptop going to sleep, or a wifi network dropping for a
@@ -12579,7 +12708,8 @@ async function initTv() {
     await firebaseAuth.signInWithCustomToken(r.token);
     const snap = await STATE_DOC.get();
     if (!snap.exists) throw new Error("No school data found yet.");
-    state = snap.data();
+    await withTimeout(archFetch(snap.data()), 25000).catch(() => {});
+    lastMain = snap.data(); state = mergeArch(lastMain);
   } catch (e) {
     console.error("TV could not load:", e);
     const c = document.getElementById("tv-canvas");
@@ -12620,7 +12750,8 @@ function tvSubscribe() {
 }
 function tvApplyState(incoming) {
   if (state && (incoming._rev || 0) <= (state._rev || 0)) return; // same or older copy -- see applyIncomingState
-  state = incoming; TV.dirty = true;
+  lastMain = incoming; state = mergeArch(incoming); TV.dirty = true;
+  if (archMissing(incoming).length) archFetch(incoming).then(() => { if (lastMain === incoming) { state = mergeArch(incoming); TV.dirty = true; } });
 }
 // "Exit TV mode on screen" from the control tab: the control tab writes a fresh nonce; the TV
 // obeys when the nonce differs from the last one it has seen. No write-back from the TV needed.
@@ -14430,13 +14561,13 @@ async function kioskManageLogin(username, password) {
   try {
     await firebaseAuth.signInWithCustomToken(r.token);
     const snap = await STATE_DOC.get();
-    state = snap.data();
+    lastMain = snap.data(); state = mergeArch(lastMain); // (the canteen needs no older attendance)
   } catch (e) { return fail("Couldn’t sign in — check the Wi-Fi and try again."); }
   const rec = r.ptype === "staff" ? staffById(r.id) : studentById(r.id);
   const session = rec && { type: r.ptype === "staff" ? "staff" : "student", record: rec };
   if (!session || !isCanteenManager(session)) return fail("Only the canteen manager (or an admin) can manage the canteen here.");
   KIOSK.busy = false; KIOSK.stage = "shop"; KIOSK.lastAct = Date.now();
-  KIOSK.manage = { id: r.id, ptype: session.type, unsub: STATE_DOC.onSnapshot((sn) => { if (sn.exists && KIOSK.manage) { state = sn.data(); refreshViewOrDefer(); } }, () => {}) };
+  KIOSK.manage = { id: r.id, ptype: session.type, unsub: STATE_DOC.onSnapshot((sn) => { if (sn.exists && KIOSK.manage) { lastMain = sn.data(); state = mergeArch(lastMain); refreshViewOrDefer(); } }, () => {}) };
   cnEdit = null; cnDraft = null; cnRestock = null; cnAdminShop = false;
   kioskRenderManage();
 }

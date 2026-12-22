@@ -20,6 +20,9 @@ service cloud.firestore {
     match /app/display { allow read: if signedIn(); allow write: if isStaff(); }
     match /app/displayStatus { allow read: if isStaff(); allow write: if isStaff() || role() == 'tv'; }
     match /displayPhotos/{photo} { allow read: if signedIn(); allow write: if isStaff(); }
+    // Older attendance, one document per month (Admin > Security > "Make the app faster"):
+    // read like the shared data, written by staff saves.
+    match /attendanceArchive/{month} { allow read: if signedIn(); allow write: if isStaff(); }
 
     // Everything else -- creds (scrambled passwords), backups, the change log, the TV key,
     // sign-in lockouts -- is for the server only.
