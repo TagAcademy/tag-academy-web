@@ -2963,6 +2963,75 @@ function mergeArch(main) {
   });
   return Object.assign({}, main, { attendance: a.concat(main.attendance || []), staffAttendance: st.concat(main.staffAttendance || []) });
 }
+// Restore: read marks from before the cutoff out of the Google Sheet backup's Log tab (CSV) or a
+// "Download backup" file, and add back only what's missing (see restoreMerge).
+function parseCsv(text) {
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += c;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+function restoreParseFile(text) {
+  const cutoff = archCutoff(), out = { attendance: [], staffAttendance: [] };
+  text = String(text || "").replace(/^\uFEFF/, "");
+  if (/^\s*\{/.test(text)) { // a Download backup file
+    const d = JSON.parse(text), st = (d && d.state) || d || {};
+    out.attendance = (st.attendance || []).filter((r) => r && r.date && r.date < cutoff && r.studentId && r.scores);
+    out.staffAttendance = (st.staffAttendance || []).filter((r) => r && r.date && r.date < cutoff && r.staffId && r.scores);
+    return out;
+  }
+  const rows = parseCsv(text);
+  const head = (rows[0] || []).map((h) => h.trim().toLowerCase());
+  const col = (name) => head.indexOf(name);
+  const C = { type: col("type"), date: col("date"), period: col("class"), id: col("id"), att: col("attendance"), part: col("participation"), exc: col("excused"), note: col("note"), by: col("marked by"), at: col("saved at") };
+  if ([C.type, C.date, C.period, C.id, C.att, C.part].some((i) => i < 0)) throw new Error("it isn’t the Log tab of the backup sheet (the columns don’t match)");
+  const num = (v) => { v = String(v == null ? "" : v).trim(); if (v === "") return null; const n = Number(v); return isNaN(n) ? null : n; };
+  const recs = new Map(); // type|date|id -> record; later rows win
+  rows.slice(1).forEach((r) => {
+    const type = (r[C.type] || "").trim(), date = (r[C.date] || "").trim().slice(0, 10), period = (r[C.period] || "").trim(), id = (r[C.id] || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date >= cutoff || !period || !id || (type !== "Student" && type !== "Staff")) return;
+    const att = num(r[C.att]), part = num(r[C.part]);
+    const exc = C.exc >= 0 && /^(true|yes|1|e|x|✓)$/i.test(String(r[C.exc] || "").trim());
+    const note = C.note >= 0 ? String(r[C.note] || "") : "", by = C.by >= 0 ? String(r[C.by] || "") : "";
+    const k = type + "|" + date + "|" + id;
+    let rec = recs.get(k);
+    if (!rec) {
+      const at = C.at >= 0 ? Date.parse(String(r[C.at] || "").replace(" ", "T")) : NaN;
+      rec = type === "Student" ? { id: uid("a"), date, studentId: id, scores: {}, notes: "", enteredBy: by, enteredAt: isNaN(at) ? Date.now() : at } : { id: uid("sa"), date, staffId: id, scores: {} };
+      recs.set(k, rec);
+    }
+    if (att === null && part === null && !exc) { delete rec.scores[period]; return; } // a cleared mark
+    const pair = [att, part, note, by]; if (exc) pair[4] = true;
+    rec.scores[period] = pair;
+  });
+  recs.forEach((rec) => { if (!Object.keys(rec.scores).length) return; (rec.studentId ? out.attendance : out.staffAttendance).push(rec); });
+  return out;
+}
+// Add the found marks to ns: a whole record when that person has none for the day, otherwise only
+// the classes their record doesn't have yet. Never changes a mark that's there.
+function restoreMerge(ns, found) {
+  let marks = 0; const months = new Set();
+  [["attendance", "studentId"], ["staffAttendance", "staffId"]].forEach(([arr, idf]) => {
+    ns[arr] = ns[arr] || [];
+    const have = new Map(); ns[arr].forEach((r) => { if (r && r.date) have.set(r.date + "|" + r[idf], r); });
+    (found[arr] || []).forEach((r) => {
+      const k = r.date + "|" + r[idf], cur = have.get(k);
+      if (!cur) { const copy = JSON.parse(JSON.stringify(r)); if (ns[arr].some((x) => x.id === copy.id)) copy.id = uid("a"); ns[arr].push(copy); have.set(k, copy); marks += Object.keys(copy.scores || {}).length; months.add(r.date.slice(0, 7)); return; }
+      cur.scores = cur.scores || {};
+      Object.keys(r.scores || {}).forEach((p) => { if (cur.scores[p] === undefined) { cur.scores[p] = r.scores[p]; marks++; months.add(r.date.slice(0, 7)); } });
+    });
+  });
+  const names = Array.from(months).sort().map((ym) => new Date(ym + "-15T12:00:00").toLocaleString([], { month: "long", year: "numeric" }));
+  return { marks, months: names };
+}
+
 // Split a full state for saving: { main: what goes in app/state, writes: [{ ym, doc }] archive months to write }.
 function archSplit(full) {
   const settings = full.settings || {};
@@ -2975,8 +3044,6 @@ function archSplit(full) {
     else keep.push(r);
   });
   sort(full.attendance, keepA, "attendance"); sort(full.staffAttendance, keepS, "staffAttendance");
-  // An archived month that's loaded here but now has no records at all (e.g. a student deleted).
-  Object.keys(v).forEach((ym) => { if (!byMonth[ym] && archLoaded(ym, v[ym])) byMonth[ym] = { attendance: [], staffAttendance: [] }; });
   const writes = [];
   Object.keys(byMonth).sort().forEach((ym) => {
     const m = byMonth[ym];
@@ -2987,6 +3054,17 @@ function archSplit(full) {
       const keep = (r) => !(ARCH.placeholders.has(r.id) && ARCH.placeholders.get(r.id) === JSON.stringify(r));
       keepA.push(...m.attendance.filter(keep)); keepS.push(...m.staffAttendance.filter(keep));
       return;
+    }
+    // NEVER drop a record from an archived month: whatever this device's copy of the month holds
+    // and the state being saved doesn't (a copy that was loaded but not yet merged in, say) is kept.
+    // A month is only ever added to or edited, so a save can't empty it. (Records of a deleted
+    // student simply stay behind; nothing counts them.)
+    if (v[ym] && ARCH.months[ym]) {
+      const have = JSON.parse(ARCH.months[ym].json);
+      const idsA = new Set(m.attendance.map((r) => r.id).concat(keepA.map((r) => r.id)));
+      const idsS = new Set(m.staffAttendance.map((r) => r.id).concat(keepS.map((r) => r.id)));
+      const keptA = (have.attendance || []).filter((r) => !idsA.has(r.id)), keptS = (have.staffAttendance || []).filter((r) => !idsS.has(r.id));
+      m.attendance = keptA.concat(m.attendance); m.staffAttendance = keptS.concat(m.staffAttendance);
     }
     const json = JSON.stringify({ attendance: m.attendance, staffAttendance: m.staffAttendance });
     if (v[ym] && ARCH.months[ym] && ARCH.months[ym].json === json) return; // unchanged
@@ -8696,6 +8774,10 @@ function renderAdminSecurity(root) {
         '<ol class="help-text" style="padding-left:18px;"><li>In Firebase › Firestore Database › Rules, paste the updated rules (from the app’s <code>firestore.rules</code> file — it adds one line for <code>attendanceArchive</code>) and tap <b>Publish</b>.</li><li>Make sure everyone has reloaded the app since the last update.</li><li>Tap the button below. It checks the rules first.</li></ol>' +
         '<button type="button" class="btn btn-primary" id="sec-arch-on"' + (securityBusy ? " disabled" : "") + ">" + (securityBusy ? "Working…" : "Turn on") + "</button>") +
     "</div>";
+  if (archOn) html += '<div class="card card-pad"><div class="section-title">Restore older attendance</div>' +
+    '<p class="help-text" style="margin-top:-6px;">Puts back marks from before last month that are missing from the app, from the Google Sheet backup. Nothing already in the app is changed — only missing marks are added.</p>' +
+    '<ol class="help-text" style="padding-left:18px;"><li>Open the <b>TAG Attendance Backup</b> sheet and go to the <b>Log</b> tab.</li><li>Download it as a CSV: on a computer, <b>File › Download › Comma-separated values (.csv)</b>; in the Google Sheets app, <b>⋯ › Share &amp; export › Save as › CSV</b>. (A backup file from <b>Download backup</b> below works too.)</li><li>Pick that file here.</li></ol>' +
+    '<label class="btn btn-primary" style="cursor:pointer;">' + (securityBusy ? "Working…" : "Choose the file…") + '<input type="file" id="sec-restore-file" accept=".csv,.json,text/csv,application/json" style="display:none;"' + (securityBusy ? " disabled" : "") + "></label></div>";
   html += '<div class="card card-pad"><div class="section-title">Backup</div>' +
     '<p class="help-text" style="margin-top:-6px;">Download a copy of all the app’s data — students, staff, attendance, TAG coins, Time Clock, Lists, Family — as one file to keep somewhere safe.</p>' +
     '<button type="button" class="btn btn-ghost" id="sec-backup">Download backup</button></div>';
@@ -8733,6 +8815,29 @@ function renderAdminSecurity(root) {
     securityBusy = false;
     if (res.ok) toast("Done — older attendance is now kept month by month (" + Object.keys(archVersions(lastMain)).length + " months moved).", "good");
     renderAdminSecurity(root);
+  });
+  const restoreInput = document.getElementById("sec-restore-file");
+  if (restoreInput) restoreInput.addEventListener("change", async () => {
+    const file = restoreInput.files && restoreInput.files[0];
+    if (!file) return;
+    let found;
+    try { found = restoreParseFile(await file.text()); } catch (e) { toast("Couldn’t read that file: " + ((e && e.message) || "unknown"), "warn"); return; }
+    if (!found.attendance.length && !found.staffAttendance.length) { toast("No marks from before " + archCutoff() + " were found in that file.", "warn"); return; }
+    securityBusy = true; renderAdminSecurity(root);
+    const ok = await archFetch(lastMain); // every older month must be here, so nothing is written over
+    if (!ok) { securityBusy = false; renderAdminSecurity(root); toast("The older months didn’t load — check the internet and try again.", "warn"); return; }
+    state = mergeArch(lastMain);
+    const preview = restoreMerge(JSON.parse(JSON.stringify(state)), found);
+    securityBusy = false; renderAdminSecurity(root);
+    if (!preview.marks) { toast("Nothing is missing — every mark in that file is already in the app.", "good"); return; }
+    if (!window.confirm("Found " + preview.marks + " missing mark" + (preview.marks === 1 ? "" : "s") + " (" + preview.months.join(", ") + "). Add them back? Nothing already in the app will be changed.")) return;
+    securityBusy = true; renderAdminSecurity(root);
+    let added = 0;
+    const res = await saveEdit((ns) => { added = restoreMerge(ns, found).marks; return ns; });
+    securityBusy = false;
+    if (res.ok) { logProblem("restore", "Restored " + added + " marks from a file.", true); toast("Done — " + added + " marks restored.", "good"); }
+    else toast("Didn’t save — try again.", "warn");
+    renderAll();
   });
   document.getElementById("sec-backup").addEventListener("click", async () => {
     let family = null;
