@@ -12,8 +12,10 @@ module.exports = async (req, res) => {
   try {
     const me = await S.caller(req);
     const b = S.body(req);
-    if (b.revOnly) return S.send(res, 200, { ok: true, rev: (me.state && me.state._rev) || 0 });
+    // ver: which published version of the app is live, so open pages can update themselves.
+    const ver = process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || null;
+    if (b.revOnly) return S.send(res, 200, { ok: true, rev: (me.state && me.state._rev) || 0, ver });
     // The older months come separately, so the app can keep them apart from app/state.
-    return S.send(res, 200, { ok: true, state: me.state, archives: await S.readArchives(me.state) });
+    return S.send(res, 200, { ok: true, state: me.state, archives: await S.readArchives(me.state), ver });
   } catch (e) { return S.fail(res, e); }
 };

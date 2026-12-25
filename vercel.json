@@ -8,6 +8,9 @@
     },
     "api/canteen.js": {
       "includeFiles": "index.html"
+    },
+    "api/health.js": {
+      "includeFiles": "index.html"
     }
   },
   "rewrites": [

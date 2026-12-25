@@ -2900,13 +2900,21 @@ let state = null; // set once loadState() resolves
      this device hasn't loaded is never written (its records stay where they are), so nothing can
      be lost. Rolling a month into the archive happens on its own, on the first save after the
      month turns over. */
-const ARCH = { months: {}, error: null }; // { "YYYY-MM": { v, json } } -- json: { attendance, staffAttendance }
+const ARCH = { months: {}, error: null, placeholders: new Map() }; // months: { "YYYY-MM": { v, json } } -- json: { attendance, staffAttendance }
+// placeholders: record id -> its JSON, for records shown from an OLDER copy of a month while the
+// new copy downloads (so totals don't dip). They're never written anywhere unless edited.
 let lastMain = null; // the latest app/state document itself (without the older months)
 const ARCH_CACHE_PREFIX = "tag_arch_v1:";
 function archRef(ym) { return db.collection("attendanceArchive").doc(ym); }
 function archVersions(main) { return (main && main.settings && main.settings.archiveV) || {}; }
 // The first day of last month: anything before it is "older".
 function archCutoff() { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-01"; }
+// The newest copy of a month this device has, whatever its version (or null).
+function archAnyCopy(ym) {
+  if (ARCH.months[ym]) return ARCH.months[ym];
+  try { const raw = localStorage.getItem(ARCH_CACHE_PREFIX + ym); if (raw) { const c = JSON.parse(raw); if (c && typeof c.json === "string") return c; } } catch (e) {}
+  return null;
+}
 function archLoaded(ym, v) {
   if (ARCH.months[ym] && ARCH.months[ym].v === v) return true;
   try { // this device's saved copy
@@ -2935,13 +2943,24 @@ async function archFetch(main) {
   }
   return !ARCH.error;
 }
-// app/state + the archived months this device has = everything, as one state object.
+// app/state + the archived months this device has = everything, as one state object. A month
+// whose newest version is still downloading is shown from the copy this device already has
+// (marked as placeholders), so totals never dip while it arrives. A record that's in app/state
+// itself always wins over an archived copy with the same id, so nothing is ever counted twice.
 function mergeArch(main) {
+  ARCH.placeholders = new Map();
   if (!main) return main;
   const v = archVersions(main), months = Object.keys(v).sort();
   if (!months.length) return main;
+  const inMainA = new Set((main.attendance || []).map((r) => r && r.id)), inMainS = new Set((main.staffAttendance || []).map((r) => r && r.id));
   const a = [], st = [];
-  months.forEach((ym) => { if (archLoaded(ym, v[ym])) { const m = JSON.parse(ARCH.months[ym].json); a.push(...(m.attendance || [])); st.push(...(m.staffAttendance || [])); } });
+  months.forEach((ym) => {
+    const exact = archLoaded(ym, v[ym]), copy = exact ? ARCH.months[ym] : archAnyCopy(ym);
+    if (!copy) return;
+    const m = JSON.parse(copy.json);
+    (m.attendance || []).forEach((r) => { if (inMainA.has(r.id)) return; a.push(r); if (!exact) ARCH.placeholders.set(r.id, JSON.stringify(r)); });
+    (m.staffAttendance || []).forEach((r) => { if (inMainS.has(r.id)) return; st.push(r); if (!exact) ARCH.placeholders.set(r.id, JSON.stringify(r)); });
+  });
   return Object.assign({}, main, { attendance: a.concat(main.attendance || []), staffAttendance: st.concat(main.staffAttendance || []) });
 }
 // Split a full state for saving: { main: what goes in app/state, writes: [{ ym, doc }] archive months to write }.
@@ -2961,7 +2980,14 @@ function archSplit(full) {
   const writes = [];
   Object.keys(byMonth).sort().forEach((ym) => {
     const m = byMonth[ym];
-    if (v[ym] && !archLoaded(ym, v[ym])) { keepA.push(...m.attendance); keepS.push(...m.staffAttendance); return; } // not loaded here: never overwrite it
+    if (v[ym] && !archLoaded(ym, v[ym])) {
+      // Not loaded here at its newest version: never overwrite it. Records shown from an older
+      // copy and left as they were stay out of app/state (they belong to the month); anything
+      // new or edited is kept in app/state until a device with that month saves it there.
+      const keep = (r) => !(ARCH.placeholders.has(r.id) && ARCH.placeholders.get(r.id) === JSON.stringify(r));
+      keepA.push(...m.attendance.filter(keep)); keepS.push(...m.staffAttendance.filter(keep));
+      return;
+    }
     const json = JSON.stringify({ attendance: m.attendance, staffAttendance: m.staffAttendance });
     if (v[ym] && ARCH.months[ym] && ARCH.months[ym].json === json) return; // unchanged
     v[ym] = (v[ym] || 0) + 1;
@@ -2977,6 +3003,7 @@ function withTimeout(p, ms, msg) { return Promise.race([p, new Promise((_, rej) 
 async function serverState(revOnly) {
   const r = await callApi("state", { revOnly: !!revOnly });
   if (!r.ok) throw new Error(r.error || "The server didn’t answer.");
+  appNoteVersion(r.ver);
   if (revOnly) return r.rev || 0;
   Object.keys(r.archives || {}).forEach((ym) => archStore(ym, r.archives[ym])); // older months come along
   return r.state;
@@ -3989,13 +4016,14 @@ function openDiagnostics() {
 // once Firestore ran out of attempts. Queued, each save gets the document to itself (and,
 // because ourRev is captured at call time, a save queued behind another one from this same device
 // simply goes through its retry/conflict path against the newer data, same as for anyone else's).
-let saveQueue = Promise.resolve();
+let saveQueue = Promise.resolve(), saveInFlight = 0;
 function saveState(newState, opts) {
   opts = opts || {};
   // Hallway-TV mode is strictly read-only for app/state (its only write is the display heartbeat).
   if (TV_MODE) { logProblem("tv-readonly", "Blocked a save attempt in TV mode.", true); return Promise.resolve({ ok: false, code: "tv-readonly" }); }
   if (opts.stashKey) stashDraft(opts.stashKey, opts.stashData);
   const ourRev = (state && state._rev) || 0;
+  saveInFlight++;
   // A save stuck on a dead connection must never hold up every save after it: give up on it after
   // 30 seconds and say so (if it does finish later, Firestore still applies it safely).
   const run = saveQueue.then(() => withTimeout(saveStateNow(newState, opts, ourRev), 30000, "save-timeout").catch((err) => {
@@ -4005,7 +4033,7 @@ function saveState(newState, opts) {
       return { ok: false, code: "timeout" };
     }
     throw err;
-  }));
+  })).finally(() => { saveInFlight = Math.max(0, saveInFlight - 1); });
   saveQueue = run.catch(() => {});
   return run;
 }
@@ -12478,6 +12506,28 @@ function listenForLiveUpdates() {
 // shared data (that used to be downloaded again every 20 seconds). Only if this device has fallen
 // behind -- the live updates quietly stalled -- does it fetch the data and reconnect them.
 let liveResubscribe = null, syncBusy = false;
+// A new version of the app published while this page is open: load it as soon as that's safe --
+// right away if the page is in the background, otherwise after a minute with nothing being typed,
+// no change waiting to save, and no tap (so nobody's work is interrupted).
+let appVersion = null, appUpdateReady = false, appUpdateTold = false, lastTapAt = Date.now();
+document.addEventListener("pointerdown", () => { lastTapAt = Date.now(); }, true);
+document.addEventListener("keydown", () => { lastTapAt = Date.now(); }, true);
+function appUpdateSafe() { return !isViewBusy() && !(typeof ptLocalOps !== "undefined" && ptLocalOps.size) && !saveInFlight; }
+function appTryUpdate(force) {
+  if (!appUpdateReady || !appUpdateSafe()) return;
+  if (force || document.visibilityState === "hidden" || Date.now() - lastTapAt > 60000) { logProblem("app-updated", "Loaded the new version.", true); location.reload(); }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") appTryUpdate(true); });
+setInterval(() => appTryUpdate(false), 15000);
+function appNoteVersion(ver) {
+  if (!ver || TV_MODE || CANTEEN_MODE) return;
+  if (appVersion === null) { appVersion = ver; return; }
+  if (ver !== appVersion && !appUpdateReady) {
+    appUpdateReady = true;
+    if (!appUpdateTold) { appUpdateTold = true; toast("A new version of the app is ready — it’ll load in a moment.", "good"); }
+    appTryUpdate(false);
+  }
+}
 async function syncNow() {
   if (syncBusy || !state || TV_MODE) return;
   syncBusy = true;
