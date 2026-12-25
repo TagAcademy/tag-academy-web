@@ -22,7 +22,14 @@ service cloud.firestore {
     match /displayPhotos/{photo} { allow read: if signedIn(); allow write: if isStaff(); }
     // Older attendance, one document per month (Admin > Security > "Make the app faster"):
     // read like the shared data, written by staff saves.
-    match /attendanceArchive/{month} { allow read: if signedIn(); allow write: if isStaff(); }
+    // A month can be created or added to, never shrunk -- a safety net so no save can wipe one.
+    match /attendanceArchive/{month} {
+      allow read: if signedIn();
+      allow create: if isStaff();
+      allow update: if isStaff()
+        && request.resource.data.attendance.size() + request.resource.data.staffAttendance.size()
+           >= resource.data.attendance.size() + resource.data.staffAttendance.size();
+    }
 
     // Everything else -- creds (scrambled passwords), backups, the change log, the TV key,
     // sign-in lockouts -- is for the server only.
