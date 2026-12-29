@@ -129,6 +129,28 @@ async function keyOk(name, key) {
   return (snap.exists ? (snap.data().keyHashes || []) : []).includes(sha256(key));
 }
 
+// Time Clock PINs (staff set their own -- api/me.js setPin -- and clock in/out with it on the
+// canteen tablet, api/canteen.js clock). Kept scrambled in pins/{uid}, apart from the password.
+// Five wrong tries lock that person's PIN for 15 minutes.
+const PIN_FAILS = 5;
+function pinRef(staffId) { return fb.db().collection("pins").doc(uidFor("staff", staffId)); }
+async function verifyPin(staffId, pin) {
+  pin = String(pin || "");
+  if (!/^\d{4,6}$/.test(pin)) throw Object.assign(new Error("Type your PIN."), { status: 400 });
+  const failRef = fb.db().collection("loginFails").doc("pin_" + sha256(staffId).slice(0, 36));
+  const failSnap = await failRef.get();
+  const fails = failSnap.exists ? failSnap.data() : null;
+  if (fails && fails.count >= PIN_FAILS && Date.now() - fails.last < LOCK_MS) throw Object.assign(new Error("Too many wrong tries. Wait 15 minutes, or clock in from your phone."), { status: 429 });
+  const snap = await pinRef(staffId).get();
+  if (!snap.exists || !snap.data().hash) throw Object.assign(new Error("You haven’t set a PIN yet — in the app, tap your picture › Set my Time Clock PIN."), { status: 403 });
+  if (!(await checkPassword(pin, snap.data().hash))) {
+    const prev = fails && Date.now() - fails.last < LOCK_MS ? fails.count : 0;
+    await failRef.set({ count: prev + 1, last: Date.now() });
+    throw Object.assign(new Error(prev + 1 >= PIN_FAILS ? "Wrong PIN. Too many tries — wait 15 minutes." : "Wrong PIN — try again."), { status: 401 });
+  }
+  if (failSnap.exists) await failRef.delete();
+}
+
 function fail(res, e) { send(res, e.status || 500, { ok: false, error: e.status ? e.message : "Something went wrong on the server." }); if (!e.status) console.error(e); }
 
-module.exports = { STAFF_ROLES, send, body, uidFor, credRef, stateRef, readState, findPerson, isGraduated, roleOf, displayName, caller, changeState, hashPassword, checkPassword, sha256, audit, fail, verifyLogin, keyOk, readArchives, withArchives };
+module.exports = { STAFF_ROLES, send, body, uidFor, credRef, stateRef, readState, findPerson, isGraduated, roleOf, displayName, caller, changeState, hashPassword, checkPassword, sha256, audit, fail, verifyLogin, keyOk, readArchives, withArchives, pinRef, verifyPin };

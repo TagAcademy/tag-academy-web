@@ -8,6 +8,11 @@
 //                                             username and password are checked for this one
 //                                             purchase (same lockout as the sign-in page);
 //                                             students and staff both pay from their own coins
+//   clockList {}                              staff with Time Clock access: who's clocked in
+//   clock { staffId, pin, category, closeAt, thenIn }  clock in or out with their own PIN (see
+//                                             _server.js verifyPin). closeAt: first end a session
+//                                             left open from an earlier day at that time; thenIn:
+//                                             also clock in now after that.
 //   payOther { method: "cash"|"coins", cart, date }  paid into the canteen box instead (cash, or
 //                                             physical TAG coins): records the sale and the stock
 const S = require("./_server");
@@ -24,6 +29,44 @@ module.exports = async (req, res) => {
     if (b.action === "items") {
       const st = await S.readState();
       return S.send(res, 200, { ok: true, items: canteen.itemsForShop(st || {}) });
+    }
+    if (b.action === "clockList") {
+      const st = (await S.readState()) || {};
+      const tc = st.timeClock || [];
+      const staff = (st.staff || []).filter((s) => s.canClockInOut && !S.isGraduated("staff", s)).sort((a, b) => String(a.name).localeCompare(String(b.name))).map((s) => {
+        const open = tc.find((e) => e.staffId === s.id && !e.dayOff && !e.clockOutAt);
+        return { id: s.id, name: s.name, pin: !!s.hasClockPin, since: open ? open.clockInAt : null };
+      });
+      return S.send(res, 200, { ok: true, staff });
+    }
+    if (b.action === "clock") {
+      const staffId = String(b.staffId || "");
+      await S.verifyPin(staffId, b.pin);
+      const now = Date.now();
+      let out = null;
+      await S.changeState((st) => {
+        const me = (st.staff || []).find((s) => s.id === staffId);
+        if (!me || !me.canClockInOut || S.isGraduated("staff", me)) throw Object.assign(new Error("This account can’t use the Time Clock."), { status: 403 });
+        st.timeClock = st.timeClock || [];
+        let open = st.timeClock.find((e) => e.staffId === staffId && !e.dayOff && !e.clockOutAt);
+        out = { name: me.name };
+        if (b.closeAt != null) {
+          const at = Number(b.closeAt);
+          if (!open || !(at > open.clockInAt) || at > now) throw Object.assign(new Error("Pick a time after you clocked in that’s already passed."), { status: 400 });
+          open.clockOutAt = at; open.endSetAt = now; open.editedBy = me.name + " (tablet)";
+          out.closed = at; open = null;
+          if (!b.thenIn) { out.action = "fixed"; return st; }
+        }
+        if (open) { open.clockOutAt = now; out.action = "out"; out.at = now; out.since = open.clockInAt; }
+        else {
+          const cat = String(b.category || "Student").slice(0, 40);
+          st.timeClock.push({ id: "tc_" + require("crypto").randomBytes(5).toString("hex"), staffId, clockInAt: now, clockOutAt: null, category: cat, via: "tablet" });
+          out.action = "in"; out.at = now; out.category = cat;
+        }
+        return st;
+      });
+      await S.audit({ uid: S.uidFor("staff", staffId), name: out.name }, "tabletClock", { name: out.name, action: out.action });
+      return S.send(res, 200, Object.assign({ ok: true }, out));
     }
     if (b.action === "payOther") {
       let out = null;
