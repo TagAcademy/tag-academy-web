@@ -21,6 +21,10 @@
     {
       "source": "/canteen",
       "destination": "/index.html"
+    },
+    {
+      "source": "/clock",
+      "destination": "/index.html"
     }
   ]
 }

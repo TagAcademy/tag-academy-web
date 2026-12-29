@@ -1737,6 +1737,27 @@ html.tv-mode #tv-root { display: block; }
 /* Phone: no box around the list, so each card gets the screen's full width. */
 @media (max-width: 700px) { .staff-list-card { padding: 0; border: none; background: none; box-shadow: none; } }
 /* Time Clock full log, editing a row: the "For" cell's fields stacked full width. */
+.tc-cal-detail-row { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.tc-day-form { margin-top: 8px; padding: 10px; border-radius: 10px; background: var(--surface-2); }
+.tc-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.tc-chip { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 4px 10px; font-size: 0.8rem; font-weight: 600; cursor: pointer; color: inherit; }
+.tc-issue { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
+.tc-issue:last-of-type { border-bottom: 0; }
+.tc-issue-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.clock-page { max-width: 460px; margin: 4vh auto 0; text-align: center; padding: 0 8px; }
+.clock-hello { font-family: var(--font-display); font-weight: 800; font-size: 1.6rem; margin-bottom: 6px; }
+.clock-status { font-size: 1.05rem; color: var(--muted); margin-bottom: 18px; }
+.clock-status.is-in { color: var(--good); font-weight: 700; }
+.clock-big { width: 100%; min-height: 150px; border: 0; border-radius: 28px; font-family: var(--font-display); font-size: 2.2rem; font-weight: 800; color: #fff; cursor: pointer; box-shadow: 0 10px 30px rgba(0,0,0,0.15); }
+.clock-big.is-in { background: var(--good, #2f8558); }
+.clock-big.is-out { background: var(--warn, #c0392b); }
+.clock-big:disabled { opacity: 0.6; }
+.clock-sub { font-weight: 700; margin-bottom: 10px; }
+.clock-cats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.clock-cat { min-height: 64px; font-size: 1.1rem; }
+.clock-today { margin-top: 18px; color: var(--muted); font-size: 0.92rem; }
+.clock-full { display: inline-block; margin-top: 22px; font-weight: 600; }
+.tc-nudge { text-align: left; }
 .tc-edit-for { min-width: 230px; }
 .tc-edit-for select, .tc-edit-for input { display: block; width: 100%; box-sizing: border-box; }
 .tvc-posters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; }
@@ -4849,7 +4870,7 @@ function renderShell(session, previewing) {
   // A localStorage flag keyed to staff+school-day makes this fire exactly once per day per
   // device -- it naturally resets itself the next day, and doesn't nag again later that same day
   // even if they close the modal without actually clocking in.
-  if (!previewing && canClock && !clockedIn) {
+  if (!previewing && canClock && !clockedIn && !CLOCK_MODE) {
     const autoPromptKey = "tc-auto-prompt:" + session.record.id + ":" + todayISO();
     let alreadyPrompted = true;
     try { alreadyPrompted = localStorage.getItem(autoPromptKey) === "1"; } catch (e) {}
@@ -5250,7 +5271,7 @@ function timeClockEntriesByDate() {
   });
   return byDate;
 }
-function timeClockCalendarHtml() {
+function timeClockCalendarHtml(session) {
   const colors = timeClockStaffColors();
   const byDate = timeClockEntriesByDate();
   const todayStr = todayISO();
@@ -5284,24 +5305,13 @@ function timeClockCalendarHtml() {
     const rec = staffById(sid);
     return '<span><span class="tc-cal-dot" style="background:' + c + ';"></span>' + escapeHtml(rec ? rec.name : "(removed staff)") + "</span>";
   }).join("") + '<span style="color:var(--muted);"><span class="tc-cal-dot is-dayoff" style="color:var(--muted);"></span>personal/sick day</span></div>';
-  if (timeClockCalSelected) {
-    const list = (byDate.get(timeClockCalSelected) || []).slice().sort((a, b) => entrySortKeyMs(a) - entrySortKeyMs(b));
-    html += '<div class="tc-cal-detail" id="tc-cal-detail"><div style="font-weight:700;margin-bottom:4px;">' + escapeHtml(fmtDateShort(timeClockCalSelected)) + "</div>" +
-      (list.length ? list.map((e) => {
-        const rec = staffById(e.staffId);
-        const c = colors.get(e.staffId) || "#7a8a99";
-        const what = e.dayOff
-          ? e.dayOff + " day"
-          : new Date(e.clockInAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) + " – " +
-            (e.clockOutAt ? new Date(e.clockOutAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) + " (" + fmtDurationMs(e.clockOutAt - e.clockInAt) + ")" : "still clocked in");
-        return '<div class="tc-cal-detail-row"><span class="tc-cal-dot' + (e.dayOff ? " is-dayoff" : "") + '" style="background:' + c + ';color:' + c + ';"></span><span><strong>' +
-          escapeHtml(rec ? rec.name : "(removed staff)") + "</strong> — " + escapeHtml(what) + (e.category ? ' <span class="pill pill-muted">' + escapeHtml(e.category) + "</span>" : "") + "</span></div>";
-      }).join("") : '<div class="help-text">Nobody clocked in this day.</div>') + "</div>";
-  }
+  if (timeClockCalSelected) html += tcDayDetailHtml(session, timeClockCalSelected, byDate.get(timeClockCalSelected) || [], colors);
   return html + "</div>";
 }
-function wireTimeClockCalendar(session) {
-  const rerender = () => renderTimeClockModal(session);
+function wireTimeClockCalendar(session, rerenderFn, container) {
+  const C = container || document;
+  const rerender = rerenderFn || (() => renderTimeClockModal(session));
+  wireTcDayDetail(session, rerender, C);
   const shiftMonth = (delta) => {
     const key = timeClockCalMonth || todayISO().slice(0, 7);
     const d = new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1 + delta, 1);
@@ -5309,15 +5319,16 @@ function wireTimeClockCalendar(session) {
     timeClockCalSelected = null;
     rerender();
   };
-  const prev = document.getElementById("tc-cal-prev");
+  const prev = C.querySelector("#tc-cal-prev");
   if (prev) prev.addEventListener("click", () => shiftMonth(-1));
-  const next = document.getElementById("tc-cal-next");
+  const next = C.querySelector("#tc-cal-next");
   if (next) next.addEventListener("click", () => shiftMonth(1));
-  const today = document.getElementById("tc-cal-today");
+  const today = C.querySelector("#tc-cal-today");
   if (today) today.addEventListener("click", () => { timeClockCalMonth = null; timeClockCalSelected = todayISO(); rerender(); });
-  document.querySelectorAll("[data-tc-cal-day]").forEach((btn) => btn.addEventListener("click", () => {
+  C.querySelectorAll("[data-tc-cal-day]").forEach((btn) => btn.addEventListener("click", () => {
     const d = btn.getAttribute("data-tc-cal-day");
     timeClockCalSelected = timeClockCalSelected === d ? null : d;
+    tcDayEdit = null;
     rerender();
   }));
 }
@@ -5373,7 +5384,9 @@ function renderTimeClockModal(session) {
     '<p class="sub">' + (open ? "Clocked in since " + fmtClockTime(open.clockInAt) + (open.category ? " · " + escapeHtml(open.category) : "") + "." : needsReason ? "It's after hours — let us know what this time is for." : timeClockShowDayOffForm ? "Log a personal or sick day." : "You’re not clocked in right now.") + "</p>" +
     '<p class="help-text" style="margin-top:-4px;margin-bottom:14px;">Personal days used: ' + dayOffCounts.Personal + " · Sick days used: " + dayOffCounts.Sick + "</p>" +
     actionHtml +
-    timeClockCalendarHtml() +
+    timeClockIssuesHtml(session, false) +
+    timeClockCalendarHtml(session) +
+    timeClockHomeTipHtml() +
     '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:14px;">' +
     '<button type="button" class="btn btn-ghost btn-sm" id="time-clock-full-log-btn">Open full log</button>' +
     '<button type="button" class="btn btn-ghost btn-sm" id="time-clock-close-btn">Close</button>' +
@@ -5382,7 +5395,9 @@ function renderTimeClockModal(session) {
   try { root.innerHTML = modalHtml; } finally { timeClockRendering = false; }
   const newModal = root.querySelector(".modal");
   if (newModal && prevScroll) newModal.scrollTop = prevScroll;
-  wireTimeClockCalendar(session);
+  wireTimeClockCalendar(session, null, root);
+  wireTimeClockIssues(session, () => renderTimeClockModal(session), root);
+  wireTimeClockHomeTip();
   const fullLogBtn = document.getElementById("time-clock-full-log-btn");
   if (fullLogBtn) fullLogBtn.addEventListener("click", () => {
     closeTimeClock(session);
@@ -5437,6 +5452,7 @@ function renderTimeClockModal(session) {
 }
 function closeTimeClock(session) {
   timeClockOpen = false;
+  tcDayEdit = null;
   timeClockCalSelected = null;
   timeClockCalMonth = null;
   timeClockShowReasonForm = false;
@@ -5676,6 +5692,351 @@ async function logTimeClockDayOff(session, { type, date, note }) {
     toast((type === "Sick" ? "Sick" : "Personal") + " day logged for " + fmtDateShort(date) + ".", "good");
     renderAll();
   }
+}
+
+/* ---------- Time Clock: usual hours, the "still clocked in" nudge, editing a day from the
+   calendar, "Needs a look", and the home-screen Clock screen ---------- */
+const CLOCK_MODE = (function () {
+  try { if (new URLSearchParams(location.search).get("clock") === "1") return true; } catch (e) {}
+  return /\/clock\/?$/.test(location.pathname || "");
+})();
+let tcDayEdit = null; // the entry id being edited in the calendar's day view, or "new" / "new-day"
+const TC_DAY_MS = 24 * 60 * 60 * 1000;
+function tcFmtTime(ms) { return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }); }
+function tcFmtMin(min) { const d = new Date(2000, 0, 1, Math.floor(min / 60) % 24, min % 60); return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }); }
+function tcHhmm(min) { return String(Math.floor(min / 60) % 24).padStart(2, "0") + ":" + String(min % 60).padStart(2, "0"); }
+function tcDayStart(dateISO) { const [y, m, d] = dateISO.split("-").map(Number); return new Date(y, m - 1, d).getTime(); } // local midnight
+function tcDay(dateISO) { return new Date(tcDayStart(dateISO) + 12 * 3600000).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }); }
+function tcMinOf(hhmm) { const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+// The moment a clock time happens on a school day: a time before SCHOOL_DAY_CUTOFF_HOUR belongs
+// to that school day's night (the next calendar day).
+function tcMsOn(dateISO, hhmm) {
+  const min = tcMinOf(hhmm); if (min == null) return null;
+  const d = new Date(tcDayStart(dateISO)); d.setHours(Math.floor(min / 60), min % 60, 0, 0);
+  if (Math.floor(min / 60) < SCHOOL_DAY_CUTOFF_HOUR) d.setDate(d.getDate() + 1);
+  return d.getTime();
+}
+// Someone's usual start and end, from their recent days (the same weekday if there's enough of
+// them); 8:00 AM - 5:15 PM until there's any history.
+function timeClockUsual(staffId, dateISO) {
+  const days = new Map();
+  (state.timeClock || []).forEach((e) => {
+    if (e.staffId !== staffId || e.dayOff || !e.clockOutAt || e.clockOutAt - e.clockInAt > 16 * 3600000) return;
+    const d = schoolDateForMs(e.clockInAt), s0 = tcDayStart(d);
+    const st = Math.round((e.clockInAt - s0) / 60000), en = Math.round((e.clockOutAt - s0) / 60000);
+    const cur = days.get(d) || { d, start: st, end: en };
+    cur.start = Math.min(cur.start, st); cur.end = Math.max(cur.end, en);
+    days.set(d, cur);
+  });
+  let list = Array.from(days.values()).sort((a, b) => (a.d < b.d ? 1 : -1)).slice(0, 40);
+  const dow = dateISO ? jsDateFor(dateISO).getDay() : null;
+  const same = dow == null ? [] : list.filter((x) => jsDateFor(x.d).getDay() === dow);
+  if (same.length >= 2) list = same;
+  if (!list.length) return { start: TIME_CLOCK_BUSINESS_HOURS.startMinutes, end: TIME_CLOCK_BUSINESS_HOURS.endMinutes, known: false };
+  const med = (arr) => { const a = arr.slice().sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
+  const round5 = (m) => Math.round(m / 5) * 5;
+  return { start: round5(med(list.map((x) => x.start))), end: round5(med(list.map((x) => x.end))), known: true };
+}
+function timeClockOpenFor(staffId) { return (state.timeClock || []).find((e) => e.staffId === staffId && !e.dayOff && !e.clockOutAt) || null; }
+// An open session left from an earlier day (or running over 12 hours): almost always a forgotten clock-out.
+function timeClockIsStale(open, now) { return !!open && (schoolDateForMs(open.clockInAt) < schoolDateForMs(now) || now - open.clockInAt > 12 * 3600000); }
+// The usual end time on the day an open session started, if that's after it started and not in the future.
+function timeClockSuggestedEnd(open, now) {
+  const d = schoolDateForMs(open.clockInAt), u = timeClockUsual(open.staffId, d);
+  let ms = tcMsOn(d, tcHhmm(u.end));
+  if (ms <= open.clockInAt) ms = open.clockInAt + Math.max(60, u.end - u.start) * 60000;
+  return ms > now ? null : ms;
+}
+function tcCanManage(session, staffId) { return isAdmin(session) || (session.type === "staff" && session.record.id === staffId); }
+function tcWho(session) { return session.type === "staff" ? session.record.name : ""; }
+async function tcSaveEdit(session, mutate, okMsg) {
+  const res = await saveEdit((ns) => { ns.timeClock = ns.timeClock || []; mutate(ns); return ns; });
+  if (res.ok || res.local) { if (okMsg) toast(okMsg, "good"); tcDayEdit = null; renderAll(); if (timeClockOpen) renderTimeClockModal(session); return true; }
+  return false;
+}
+function tcClockOutAt(session, entryId, endMs) {
+  const e = (state.timeClock || []).find((x) => x.id === entryId);
+  if (!e) return;
+  const clash = findOverlappingTimeClockEntry(state.timeClock, e.staffId, e.clockInAt, endMs, entryId);
+  if (clash) { toast(timeClockOverlapMessage(clash), "warn"); return; }
+  const now = appNow();
+  return tcSaveEdit(session, (ns) => { const x = ns.timeClock.find((y) => y.id === entryId); if (x && !x.clockOutAt) { x.clockOutAt = endMs; x.endSetAt = now; x.editedBy = tcWho(session); } },
+    "Clocked out at " + tcFmtTime(endMs) + ".");
+}
+
+// ---- the nudge: a banner on every page while a forgotten session is still open ----
+function timeClockNudgeHtml(session, idPrefix) {
+  if (session.type !== "staff" || !session.record.canClockInOut) return "";
+  const now = appNow(), open = timeClockOpenFor(session.record.id);
+  if (!timeClockIsStale(open, now)) return "";
+  try { if (sessionStorage.getItem("tc-nudge-ok:" + open.id) === "1" && now - open.clockInAt < 16 * 3600000) return ""; } catch (e) {}
+  const sug = timeClockSuggestedEnd(open, now);
+  const when = new Date(open.clockInAt).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return '<div class="card card-pad tc-nudge" id="' + idPrefix + 'nudge" data-tc-nudge="' + open.id + '" style="border:2px solid var(--gold);margin-bottom:14px;">' +
+    '<div style="font-weight:800;margin-bottom:4px;">⏰ You’re still clocked in since ' + escapeHtml(when) + "</div>" +
+    '<p class="help-text" style="margin:0 0 10px;">Did you forget to clock out? Pick when you left.</p>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
+    (sug ? '<button type="button" class="btn btn-primary btn-sm" data-tc-nudge-out="' + sug + '">Clock out at ' + escapeHtml(tcFmtTime(sug)) + "</button>" : "") +
+    '<span style="display:inline-flex;gap:6px;align-items:center;"><input type="time" data-tc-nudge-time value="' + escapeHtml(hhmmOf(sug || open.clockInAt + 3600000)) + '" style="width:auto;">' +
+    '<button type="button" class="btn btn-ghost btn-sm" data-tc-nudge-other>Clock out then</button></span>' +
+    (now - open.clockInAt < 16 * 3600000 ? '<button type="button" class="btn btn-ghost btn-sm" data-tc-nudge-ok>I’m still working</button>' : "") +
+    "</div></div>";
+}
+function wireTimeClockNudge(container, session) {
+  const box = container && container.querySelector("[data-tc-nudge]");
+  if (!box) return;
+  const id = box.getAttribute("data-tc-nudge"), open = (state.timeClock || []).find((e) => e.id === id);
+  if (!open) return;
+  const q = (sel) => box.querySelector(sel);
+  if (q("[data-tc-nudge-out]")) q("[data-tc-nudge-out]").addEventListener("click", () => tcClockOutAt(session, id, Number(q("[data-tc-nudge-out]").getAttribute("data-tc-nudge-out"))));
+  q("[data-tc-nudge-other]").addEventListener("click", () => {
+    const d = schoolDateForMs(open.clockInAt);
+    let ms = tcMsOn(d, q("[data-tc-nudge-time]").value);
+    if (ms == null) { toast("Pick a time.", "warn"); return; }
+    if (ms <= open.clockInAt) ms += TC_DAY_MS;
+    if (ms <= open.clockInAt || ms > appNow()) { toast("Pick a time after " + tcFmtTime(open.clockInAt) + " that’s already passed.", "warn"); return; }
+    tcClockOutAt(session, id, ms);
+  });
+  if (q("[data-tc-nudge-ok]")) q("[data-tc-nudge-ok]").addEventListener("click", () => { try { sessionStorage.setItem("tc-nudge-ok:" + id, "1"); } catch (e) {} box.remove(); });
+}
+function addTimeClockNudge(root, session) {
+  const html = timeClockNudgeHtml(session, "page-");
+  if (!html) return;
+  root.insertAdjacentHTML("afterbegin", html);
+  wireTimeClockNudge(root, session);
+}
+
+// ---- the calendar's day view: see, fix, add and delete that day's time ----
+function tcQuickChips(target, mins) {
+  const seen = new Set();
+  return '<div class="tc-chips">' + mins.filter((m) => m != null && !seen.has(m) && seen.add(m)).map((m) => '<button type="button" class="tc-chip" data-tc-chip="' + target + '" data-v="' + tcHhmm(m) + '">' + escapeHtml(tcFmtMin(m)) + "</button>").join("") + "</div>";
+}
+function tcEntryFormHtml(session, dateISO, e) {
+  const isNew = !e;
+  const staffOpts = currentStaff().filter((s) => s.canClockInOut).sort((a, b) => a.name.localeCompare(b.name));
+  const who = e ? e.staffId : (session.type === "staff" && session.record.canClockInOut ? session.record.id : (staffOpts[0] || {}).id);
+  const u = timeClockUsual(who, dateISO);
+  const startV = e ? hhmmOf(e.clockInAt) : tcHhmm(u.start), endV = e ? (e.clockOutAt ? hhmmOf(e.clockOutAt) : "") : tcHhmm(u.end);
+  return '<div class="tc-day-form">' +
+    (isNew && isAdmin(session) ? '<div class="field"><label for="tc-day-staff">Who</label><select id="tc-day-staff">' + staffOpts.map((s) => '<option value="' + s.id + '"' + (s.id === who ? " selected" : "") + ">" + escapeHtml(s.name) + "</option>").join("") + "</select></div>" : "") +
+    '<div class="field-row"><div class="field"><label for="tc-day-in">Clocked in</label><input type="time" id="tc-day-in" value="' + startV + '">' + tcQuickChips("tc-day-in", [u.start, 8 * 60, 9 * 60]) + "</div>" +
+    '<div class="field"><label for="tc-day-out">Clocked out' + (e && !e.clockOutAt ? " (blank = still clocked in)" : "") + '</label><input type="time" id="tc-day-out" value="' + endV + '">' + tcQuickChips("tc-day-out", [u.end, 15 * 60 + 30, 17 * 60 + 15]) + "</div></div>" +
+    '<div class="field"><label for="tc-day-cat">For</label><select id="tc-day-cat">' + timeClockCategoryOptionsHtml(e ? e.category || "" : "Student", "—") + "</select>" + timeClockCategoryCustomInputHtml("tc-day-cat-custom", e ? e.category || "" : "") + "</div>" +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+    '<button type="button" class="btn btn-primary btn-sm" data-tc-day-save="' + (e ? e.id : "new") + '">' + (isNew ? "Add" : "Save") + "</button>" +
+    '<button type="button" class="btn btn-ghost btn-sm" data-tc-day-cancel>Cancel</button>' +
+    (e ? '<button type="button" class="btn btn-ghost btn-sm" data-tc-day-del="' + e.id + '" style="margin-left:auto;color:var(--warn);">Delete</button>' : "") +
+    "</div></div>";
+}
+function tcDayDetailHtml(session, dateISO, dayEntries, colors) {
+  const list = dayEntries.slice().sort((a, b) => entrySortKeyMs(a) - entrySortKeyMs(b));
+  const canAdd = isAdmin(session) || (session.type === "staff" && session.record.canClockInOut);
+  const total = new Map();
+  list.forEach((e) => { if (!e.dayOff && e.clockOutAt) total.set(e.staffId, (total.get(e.staffId) || 0) + e.clockOutAt - e.clockInAt); });
+  let h = '<div class="tc-cal-detail" id="tc-cal-detail"><div style="font-weight:700;margin-bottom:6px;">' + escapeHtml(tcDay(dateISO)) + "</div>";
+  if (!list.length) h += '<div class="help-text" style="margin-bottom:8px;">Nobody clocked in this day.</div>';
+  list.forEach((e) => {
+    const rec = staffById(e.staffId), c = colors.get(e.staffId) || "#7a8a99", mine = tcCanManage(session, e.staffId);
+    if (tcDayEdit === e.id && mine && !e.dayOff) { h += '<div class="tc-cal-detail-row" style="display:block;"><strong>' + escapeHtml(rec ? rec.name : "(removed staff)") + "</strong>" + tcEntryFormHtml(session, dateISO, e) + "</div>"; return; }
+    const what = e.dayOff ? e.dayOff + " day" : tcFmtTime(e.clockInAt) + " – " + (e.clockOutAt ? tcFmtTime(e.clockOutAt) + " (" + fmtDurationMs(e.clockOutAt - e.clockInAt) + ")" : "still clocked in");
+    h += '<div class="tc-cal-detail-row"><span class="tc-cal-dot' + (e.dayOff ? " is-dayoff" : "") + '" style="background:' + c + ";color:" + c + ';"></span><span style="flex:1;"><strong>' +
+      escapeHtml(rec ? rec.name : "(removed staff)") + "</strong> — " + escapeHtml(what) + (e.category ? ' <span class="pill pill-muted">' + escapeHtml(e.category) + "</span>" : "") + "</span>" +
+      (mine && !e.dayOff ? '<button type="button" class="btn btn-ghost btn-sm" data-tc-day-edit="' + e.id + '">Fix</button>' : "") +
+      (mine && e.dayOff ? '<button type="button" class="btn btn-ghost btn-sm" data-tc-day-del="' + e.id + '">Remove</button>' : "") + "</div>";
+  });
+  if (total.size > 1 || (total.size === 1 && list.filter((e) => !e.dayOff).length > 1)) h += '<div class="help-text" style="margin:4px 0 8px;">Total: ' + Array.from(total.entries()).map(([sid, ms]) => escapeHtml(((staffById(sid) || {}).name || "?") + " " + fmtDurationMs(ms))).join(" · ") + "</div>";
+  if (canAdd && !TV_MODE) {
+    if (tcDayEdit === "new") h += '<div class="tc-cal-detail-row" style="display:block;"><strong>Add time</strong>' + tcEntryFormHtml(session, dateISO, null) + "</div>";
+    else if (dateISO <= todayISO()) h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><button type="button" class="btn btn-ghost btn-sm" data-tc-day-add>+ Add time</button>' +
+      (session.type === "staff" && session.record.canClockInOut ? '<button type="button" class="btn btn-ghost btn-sm" data-tc-day-off="Personal">Personal day</button><button type="button" class="btn btn-ghost btn-sm" data-tc-day-off="Sick">Sick day</button>' : "") + "</div>";
+  }
+  return h + "</div>";
+}
+function wireTcDayDetail(session, rerender, C) {
+  C = C || document;
+  const box = C.querySelector("#tc-cal-detail");
+  if (!box) return;
+  const dateISO = timeClockCalSelected;
+  box.querySelectorAll("[data-tc-chip]").forEach((b) => b.addEventListener("click", () => { const inp = box.querySelector("#" + b.getAttribute("data-tc-chip")); if (inp) inp.value = b.getAttribute("data-v"); }));
+  box.querySelectorAll("[data-tc-day-edit]").forEach((b) => b.addEventListener("click", () => { tcDayEdit = b.getAttribute("data-tc-day-edit"); rerender(); }));
+  const add = box.querySelector("[data-tc-day-add]"); if (add) add.addEventListener("click", () => { tcDayEdit = "new"; rerender(); });
+  const cancel = box.querySelector("[data-tc-day-cancel]"); if (cancel) cancel.addEventListener("click", () => { tcDayEdit = null; rerender(); });
+  wireTimeClockCategorySelect(box.querySelector("#tc-day-cat"), box.querySelector("#tc-day-cat-custom"));
+  const staffSel = box.querySelector("#tc-day-staff");
+  if (staffSel) staffSel.addEventListener("change", () => { const u = timeClockUsual(staffSel.value, dateISO); box.querySelector("#tc-day-in").value = tcHhmm(u.start); box.querySelector("#tc-day-out").value = tcHhmm(u.end); });
+  box.querySelectorAll("[data-tc-day-off]").forEach((b) => b.addEventListener("click", () => {
+    const type = b.getAttribute("data-tc-day-off"), staffId = session.record.id, id = uid("tc");
+    if ((state.timeClock || []).some((e) => e.staffId === staffId && e.dayOff && e.date === dateISO)) { toast("There’s already a day off logged that day.", "warn"); return; }
+    tcSaveEdit(session, (ns) => { if (!ns.timeClock.some((x) => x.id === id)) ns.timeClock.push({ id, staffId, dayOff: type, date: dateISO }); }, type + " day logged for " + tcDay(dateISO) + ".");
+  }));
+  box.querySelectorAll("[data-tc-day-del]").forEach((b) => b.addEventListener("click", () => {
+    const id = b.getAttribute("data-tc-day-del"), e = (state.timeClock || []).find((x) => x.id === id);
+    if (!e || !tcCanManage(session, e.staffId)) return;
+    if (!window.confirm(e.dayOff ? "Remove this " + e.dayOff.toLowerCase() + " day?" : "Delete this session (" + tcFmtTime(e.clockInAt) + " – " + (e.clockOutAt ? tcFmtTime(e.clockOutAt) : "still clocked in") + ")?")) return;
+    tcSaveEdit(session, (ns) => { ns.timeClock = ns.timeClock.filter((x) => x.id !== id); }, e.dayOff ? "Day off removed." : "Session deleted.");
+  }));
+  const save = box.querySelector("[data-tc-day-save]");
+  if (save) save.addEventListener("click", () => {
+    const which = save.getAttribute("data-tc-day-save"), orig = which === "new" ? null : (state.timeClock || []).find((x) => x.id === which);
+    if (which !== "new" && !orig) { tcDayEdit = null; rerender(); return; }
+    const staffId = orig ? orig.staffId : (staffSel ? staffSel.value : session.record.id);
+    if (!tcCanManage(session, staffId)) return;
+    const inV = box.querySelector("#tc-day-in").value, outV = box.querySelector("#tc-day-out").value;
+    const category = resolveTimeClockCategory(box.querySelector("#tc-day-cat"), box.querySelector("#tc-day-cat-custom"));
+    // The day the session belongs to stays the day it's listed under (an edited one keeps its own).
+    const day = orig ? schoolDateForMs(orig.clockInAt) : dateISO;
+    const inMs = tcMsOn(day, inV);
+    if (inMs == null) { toast("Pick when the time started.", "warn"); return; }
+    let outMs = outV ? tcMsOn(day, outV) : null;
+    if (outMs != null && outMs <= inMs) outMs += TC_DAY_MS; // past midnight
+    const now = appNow();
+    if (inMs > now) { toast("That start time hasn’t happened yet.", "warn"); return; }
+    if (outMs != null && outMs > now + 60000) { toast("That end time hasn’t happened yet — leave it blank if still clocked in.", "warn"); return; }
+    if (outMs == null && (!orig || orig.clockOutAt)) { toast("Pick when the time ended.", "warn"); return; }
+    if (!category) { toast("Choose what this time was for.", "warn"); return; }
+    const clash = findOverlappingTimeClockEntry(state.timeClock, staffId, inMs, outMs, orig ? orig.id : null);
+    if (clash) { toast(timeClockOverlapMessage(clash, (staffById(staffId) || {}).name), "warn"); return; }
+    const id = orig ? orig.id : uid("tc"), who = tcWho(session);
+    tcSaveEdit(session, (ns) => {
+      let x = ns.timeClock.find((y) => y.id === id);
+      if (!x) { if (orig) return; x = { id, staffId, clockInAt: inMs, clockOutAt: outMs }; ns.timeClock.push(x); x.addedBy = who; x.addedAt = now; }
+      if (orig && (x.clockInAt !== inMs || x.clockOutAt !== outMs || (x.category || "") !== category)) { x.editedBy = who; x.editedAt = now; }
+      x.clockInAt = inMs; x.clockOutAt = outMs; x.category = category;
+    }, orig ? "Saved." : "Time added for " + tcDay(dateISO) + ".");
+  });
+}
+
+// ---- "Needs a look": open sessions, very long ones, and usual workdays with nothing logged ----
+function timeClockIssues(session, ownOnly) {
+  const now = appNow(), today = schoolDateForMs(now);
+  const ids = isAdmin(session) && !ownOnly ? currentStaff().filter((s) => s.canClockInOut).map((s) => s.id) : (session.type === "staff" && session.record.canClockInOut ? [session.record.id] : []);
+  const ignored = state.timeClockIgnored || {};
+  const out = [];
+  ids.forEach((sid) => {
+    const mine = (state.timeClock || []).filter((e) => e.staffId === sid);
+    const open = mine.find((e) => !e.dayOff && !e.clockOutAt);
+    if (timeClockIsStale(open, now)) out.push({ kind: "open", staffId: sid, date: schoolDateForMs(open.clockInAt), entry: open });
+    mine.forEach((e) => { if (!e.dayOff && e.clockOutAt && e.clockOutAt - e.clockInAt > 12 * 3600000 && now - e.clockInAt < 30 * TC_DAY_MS) out.push({ kind: "long", staffId: sid, date: schoolDateForMs(e.clockInAt), entry: e }); });
+    const worked = new Set(), off = new Set();
+    mine.forEach((e) => { if (e.dayOff) off.add(e.date); else worked.add(schoolDateForMs(e.clockInAt)); });
+    for (let i = 1; i <= 14; i++) {
+      const d = shiftDate(today, -i);
+      if (worked.has(d) || off.has(d) || ignored[sid + "|" + d] || !periodsForDate(d).length) continue;
+      // Only a weekday they usually work: logged time on that weekday at least 3 times in the 6 weeks before.
+      let n = 0; for (let w = 1; w <= 6; w++) if (worked.has(shiftDate(d, -7 * w))) n++;
+      if (n >= 3) out.push({ kind: "missing", staffId: sid, date: d });
+    }
+  });
+  return out.sort((a, b) => (a.date < b.date ? 1 : -1));
+}
+function timeClockIssuesHtml(session, showNames) {
+  if (TV_MODE) return "";
+  const list = timeClockIssues(session, !showNames);
+  if (!list.length) return "";
+  const many = showNames;
+  const rows = list.slice(0, 12).map((it) => {
+    const name = many ? "<strong>" + escapeHtml((staffById(it.staffId) || {}).name || "?") + "</strong> · " : "";
+    const day = escapeHtml(tcDay(it.date));
+    if (it.kind === "open") {
+      const sug = timeClockSuggestedEnd(it.entry, appNow());
+      return '<div class="tc-issue">' + name + "Left clocked in since " + escapeHtml(tcFmtTime(it.entry.clockInAt)) + ", " + day + '<div class="tc-issue-acts">' +
+        (sug ? '<button type="button" class="btn btn-primary btn-sm" data-tci-out="' + it.entry.id + '" data-ms="' + sug + '">Clock out at ' + escapeHtml(tcFmtTime(sug)) + "</button>" : "") +
+        '<button type="button" class="btn btn-ghost btn-sm" data-tci-fix="' + it.date + '" data-entry="' + it.entry.id + '">Fix…</button></div></div>';
+    }
+    if (it.kind === "long") return '<div class="tc-issue">' + name + "A " + escapeHtml(fmtDurationMs(it.entry.clockOutAt - it.entry.clockInAt)) + " session on " + day + " — check the times" +
+      '<div class="tc-issue-acts"><button type="button" class="btn btn-ghost btn-sm" data-tci-fix="' + it.date + '" data-entry="' + it.entry.id + '">Fix…</button></div></div>';
+    const u = timeClockUsual(it.staffId, it.date);
+    return '<div class="tc-issue">' + name + "Nothing logged on " + day + '<div class="tc-issue-acts">' +
+      '<button type="button" class="btn btn-primary btn-sm" data-tci-usual="' + it.staffId + "|" + it.date + '">Add ' + escapeHtml(tcFmtMin(u.start) + " – " + tcFmtMin(u.end)) + "</button>" +
+      '<button type="button" class="btn btn-ghost btn-sm" data-tci-fix="' + it.date + '" data-new="1">Other times…</button>' +
+      (tcCanManage(session, it.staffId) && session.record.id === it.staffId ? '<button type="button" class="btn btn-ghost btn-sm" data-tci-off="' + it.date + '">Day off</button>' : "") +
+      '<button type="button" class="btn btn-ghost btn-sm" data-tci-skip="' + it.staffId + "|" + it.date + '">Didn’t work</button></div></div>';
+  }).join("");
+  return '<div class="card card-pad tc-issues" id="tc-issues" style="margin-bottom:14px;"><div class="section-title" style="font-size:0.95rem;">Needs a look (' + list.length + ")</div>" +
+    '<p class="help-text" style="margin-top:-6px;">Things that look off in the last two weeks — fix each with a tap.</p>' + rows +
+    (list.length > 12 ? '<p class="help-text">…and ' + (list.length - 12) + " more.</p>" : "") + "</div>";
+}
+function wireTimeClockIssues(session, rerender, C) {
+  const box = (C || document).querySelector("#tc-issues");
+  if (!box) return;
+  box.querySelectorAll("[data-tci-out]").forEach((b) => b.addEventListener("click", () => tcClockOutAt(session, b.getAttribute("data-tci-out"), Number(b.getAttribute("data-ms")))));
+  box.querySelectorAll("[data-tci-fix]").forEach((b) => b.addEventListener("click", () => {
+    const d = b.getAttribute("data-tci-fix");
+    timeClockCalMonth = d.slice(0, 7); timeClockCalSelected = d;
+    tcDayEdit = b.getAttribute("data-new") ? "new" : b.getAttribute("data-entry") || null;
+    rerender();
+    const det = (C || document).querySelector("#tc-cal-detail"); if (det) det.scrollIntoView({ block: "center", behavior: "smooth" });
+  }));
+  box.querySelectorAll("[data-tci-usual]").forEach((b) => b.addEventListener("click", () => {
+    const [sid, d] = b.getAttribute("data-tci-usual").split("|");
+    if (!tcCanManage(session, sid)) return;
+    const u = timeClockUsual(sid, d), inMs = tcMsOn(d, tcHhmm(u.start));
+    let outMs = tcMsOn(d, tcHhmm(u.end)); if (outMs <= inMs) outMs += TC_DAY_MS;
+    const clash = findOverlappingTimeClockEntry(state.timeClock, sid, inMs, outMs, null);
+    if (clash) { toast(timeClockOverlapMessage(clash, (staffById(sid) || {}).name), "warn"); return; }
+    const id = uid("tc"), who = tcWho(session), now = appNow();
+    tcSaveEdit(session, (ns) => { if (!ns.timeClock.some((x) => x.id === id)) ns.timeClock.push({ id, staffId: sid, clockInAt: inMs, clockOutAt: outMs, category: "Student", addedBy: who, addedAt: now }); }, "Added " + tcFmtMin(u.start) + " – " + tcFmtMin(u.end) + " on " + tcDay(d) + ".");
+  }));
+  box.querySelectorAll("[data-tci-off]").forEach((b) => b.addEventListener("click", () => {
+    const d = b.getAttribute("data-tci-off"), type = window.confirm("Was " + tcDay(d) + " a sick day? (OK = Sick, Cancel = Personal)") ? "Sick" : "Personal", id = uid("tc"), sid = session.record.id;
+    tcSaveEdit(session, (ns) => { if (!ns.timeClock.some((x) => x.id === id)) ns.timeClock.push({ id, staffId: sid, dayOff: type, date: d }); }, type + " day logged for " + tcDay(d) + ".");
+  }));
+  box.querySelectorAll("[data-tci-skip]").forEach((b) => b.addEventListener("click", () => {
+    const key = b.getAttribute("data-tci-skip");
+    tcSaveEdit(session, (ns) => {
+      const ig = ns.timeClockIgnored = ns.timeClockIgnored || {};
+      ig[key] = 1;
+      const old = shiftDate(todayISO(), -30); Object.keys(ig).forEach((k) => { if (k.split("|")[1] < old) delete ig[k]; });
+    }, "Okay — won’t ask about that day again.");
+  }));
+}
+
+// ---- the home-screen Clock link ----
+function timeClockLink() { return (/vercel\.app$/.test(location.hostname) ? location.origin : "https://tag-academy.vercel.app") + "/clock"; }
+function timeClockHomeTipHtml() {
+  if (CLOCK_MODE || TV_MODE) return "";
+  return '<details class="tc-home-tip" style="margin-top:12px;"><summary style="cursor:pointer;font-weight:700;">📲 Put a Clock button on your home screen</summary>' +
+    '<ol class="help-text" style="padding-left:18px;margin:8px 0 0;"><li>Open <a href="' + timeClockLink() + '" target="_blank" rel="noopener">' + escapeHtml(timeClockLink().replace(/^https:\/\//, "")) + "</a> in Safari (or Chrome).</li>" +
+    "<li>Sign in once.</li><li>Tap <b>Share</b> › <b>Add to Home Screen</b>.</li></ol>" +
+    '<p class="help-text" style="margin:6px 0 0;">The new icon opens straight to one big Clock in / Clock out button. <button type="button" class="diag-link" id="tc-copy-link">Copy the link</button></p></details>';
+}
+function wireTimeClockHomeTip() {
+  const b = document.getElementById("tc-copy-link");
+  if (b) b.addEventListener("click", () => { const t = timeClockLink(); if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(() => toast("Link copied.", "good"), () => window.prompt("Copy the link:", t)); else window.prompt("Copy the link:", t); });
+}
+let clockPagePickCategory = false;
+function renderClockPage(root, session) {
+  const me = session.record, now = appNow(), open = timeClockOpenFor(me.id);
+  const stale = timeClockIsStale(open, now);
+  const today = schoolDateForMs(now);
+  const todays = (state.timeClock || []).filter((e) => e.staffId === me.id && !e.dayOff && schoolDateForMs(e.clockInAt) === today).sort((a, b) => a.clockInAt - b.clockInAt);
+  const todayMs = todays.reduce((t, e) => t + ((e.clockOutAt || now) - e.clockInAt), 0);
+  const afterHours = !open && timeClockIsAfterHoursAt(now);
+  let h = '<div class="clock-page">' +
+    '<div class="clock-hello">' + escapeHtml("Hi, " + me.name) + "</div>" +
+    '<div class="clock-status ' + (open && !stale ? "is-in" : "") + '">' + (open && !stale ? "Clocked in since " + escapeHtml(tcFmtTime(open.clockInAt)) + (open.category ? " · " + escapeHtml(open.category) : "") : "Not clocked in") + "</div>" +
+    timeClockNudgeHtml(session, "clock-");
+  if (!stale) {
+    if (afterHours && clockPagePickCategory) {
+      h += '<div class="clock-sub">It’s after hours — what’s this time for?</div><div class="clock-cats">' + TIME_CLOCK_CATEGORIES.map((c) => '<button type="button" class="btn btn-primary clock-cat" data-clock-cat="' + escapeHtml(c) + '">' + escapeHtml(c) + "</button>").join("") + "</div>" +
+        '<button type="button" class="btn btn-ghost btn-sm" id="clock-cat-cancel" style="margin-top:10px;">Cancel</button>';
+    } else {
+      h += '<button type="button" class="clock-big ' + (open ? "is-out" : "is-in") + '" id="clock-big">' + (open ? "Clock out" : "Clock in") + "</button>";
+    }
+  }
+  h += '<div class="clock-today">Today: ' + escapeHtml(fmtDurationMs(todayMs)) + (todays.length ? " · " + todays.map((e) => escapeHtml(tcFmtTime(e.clockInAt) + "–" + (e.clockOutAt ? tcFmtTime(e.clockOutAt) : "now"))).join(", ") : "") + "</div>" +
+    '<a class="clock-full" href="' + (location.pathname.replace(/\/clock\/?$/, "/") || "/") + '">Open the full app</a></div>';
+  root.innerHTML = h;
+  wireTimeClockNudge(root, session);
+  const big = document.getElementById("clock-big");
+  if (big) big.addEventListener("click", async () => {
+    if (!open && afterHours) { clockPagePickCategory = true; renderAll(); return; }
+    big.disabled = true;
+    await toggleTimeClock(session, open ? {} : { category: "Student" });
+    big.disabled = false;
+  });
+  root.querySelectorAll("[data-clock-cat]").forEach((b) => b.addEventListener("click", async () => { clockPagePickCategory = false; await toggleTimeClock(session, { category: b.getAttribute("data-clock-cat") }); renderAll(); }));
+  const cc = document.getElementById("clock-cat-cancel"); if (cc) cc.addEventListener("click", () => { clockPagePickCategory = false; renderAll(); });
 }
 
 /* ================================================================
@@ -9623,6 +9984,8 @@ function renderAdminTimeClock(root, session) {
   // Non-admin staff can only add/correct entries for THEMSELVES -- no picking someone else off a
   // list. Admin keeps the full picker (scoped to just the staff who actually use the clock, see
   // staffOptionsHtml above) so they can still backfill or fix anyone's time.
+  html += timeClockIssuesHtml(session, true) +
+    '<div class="card card-pad" style="margin-bottom:16px;"><div class="section-title">Calendar</div><p class="help-text" style="margin-top:-6px;">Tap a day to see it, fix a session, or add missed time.</p><div style="max-width:560px;">' + timeClockCalendarHtml(session) + "</div></div>";
   html += '<div class="card card-pad">' +
     '<div class="section-title">Add a manual entry</div>' +
     '<p class="help-text" style="margin-top:-6px;">' + (admin ?
@@ -9776,6 +10139,11 @@ function renderAdminTimeClock(root, session) {
       "</tbody></table></div></div>";
   }
   root.innerHTML = html;
+  { // the pop-up Time Clock has its own copy of the calendar: each one wires only its own
+    const rerenderPage = () => { const sy = window.scrollY; renderAll(); window.scrollTo(0, sy); };
+    wireTimeClockCalendar(session, rerenderPage, root);
+    wireTimeClockIssues(session, rerenderPage, root);
+  }
 
   const tcLogSortStaffTh = document.getElementById("tc-log-sort-staff");
   if (tcLogSortStaffTh) tcLogSortStaffTh.addEventListener("click", () => { timeClockLogSortByStaff = !timeClockLogSortByStaff; renderAll(); });
@@ -12385,6 +12753,12 @@ function renderAll() {
     if (student) { renderStudentDetail(root, student); wireStudentLinks(root); wireCollapsibleSections(root); return; }
     viewingStudentId = null;
   }
+  // The home-screen Clock link (<site>/clock): just the clock, nothing else.
+  if (CLOCK_MODE && !previewing && session.type === "staff" && session.record.canClockInOut) {
+    stopLbRotation();
+    renderClockPage(root, session);
+    return;
+  }
   const route = currentRoute(session);
   ensureLbRotation(route);
   ensureLiveSchedule(route, session);
@@ -12397,6 +12771,7 @@ function renderAll() {
   ({ today: renderToday, ledger: renderLedger, overview: renderOverview, leaderboard: renderLeaderboard, timeclock: renderAdminTimeClock, participation: renderParticipation, admin: renderAdmin, tvdisplay: renderTvControl, balance: renderMyBalance, canteen: renderCanteen, shluchim: renderShluchim, chazzan: renderChazzanTab, family: renderFamily })[route](root, session);
   canWrite = savedCanWrite;
   updateLiveScheduleBadge(); // reflect the last known poll result immediately, don't wait for the next tick
+  if (!previewing) addTimeClockNudge(root, session);
   wireStudentLinks(root);
   wireCollapsibleSections(root);
 }
