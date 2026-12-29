@@ -1858,6 +1858,19 @@ html.kiosk-mode #login-root, html.kiosk-mode #shell, html.kiosk-mode #tv-root { 
 .kiosk-pair-code { font-family: var(--font-display); font-size: 4.5rem; font-weight: 800; letter-spacing: .12em; margin: 18px 0 8px; color: var(--ink); line-height: 1; }
 .kiosk-center { max-width: 460px; margin: 15vh auto 0; text-align: center; }
 .kiosk-top-r { display: flex; gap: 10px; align-items: center; }
+.kclock { max-width: 560px; text-align: center; }
+.kclock-names { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.kclock-name { display: flex; flex-direction: column; gap: 2px; padding: 16px 10px; border-radius: 14px; border: 2px solid var(--line, #dde2e8); background: var(--surface-2, #eef1f5); font-size: 1.15rem; font-weight: 700; cursor: pointer; color: inherit; }
+.kclock-name small { font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.kclock-name.is-in { border-color: var(--good); }
+.kclock-name.is-in small { color: var(--good); }
+.kclock-cats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.kclock-cats .btn { min-height: 60px; font-size: 1.1rem; }
+.kclock-dots { font-size: 2rem; letter-spacing: 8px; min-height: 2.6rem; }
+.kclock-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 320px; margin: 8px auto 0; }
+.kclock-key { min-height: 64px; font-size: 1.6rem; font-weight: 700; border-radius: 14px; border: 1px solid var(--line, #dde2e8); background: var(--surface-2, #eef1f5); cursor: pointer; color: inherit; }
+.kclock-key.ok { background: var(--accent, #2f6fed); color: #fff; font-size: 1.2rem; }
+
 .kiosk-manage-btn { padding: 14px 16px !important; font-size: 0.95rem !important; color: var(--muted); }
 .kiosk-manage .kiosk-title small { font-size: 1rem; color: var(--muted); font-weight: 600; }
 .kiosk-manage .page-head { margin-top: 4px; }
@@ -4945,7 +4958,7 @@ function renderAvatarPickerModal(session) {
     '<div class="modal modal-wide">' +
     "<h2>Choose your avatar</h2>" +
     '<p class="sub">Pick a face from the gallery. <button type="button" class="diag-link" id="avatar-diagnostics-top" style="display:inline;font-size:0.8rem;">Open Diagnostics</button></p>' +
-    body + (viewAsSession ? "" : myPasswordHtml()) +
+    body + (viewAsSession ? "" : myPasswordHtml() + myPinHtml(session)) +
     '<div style="display:flex;justify-content:space-between;gap:10px;">' +
     '<button type="button" class="btn btn-ghost btn-sm" id="avatar-clear-btn"' + (session.record.photoUrl ? "" : " disabled") + ">Reset to default</button>" +
     '<button type="button" class="btn btn-ghost btn-sm" id="avatar-diagnostics-btn" title="Data size, speed, and recent problems on this device">Diagnostics</button>' +
@@ -4977,7 +4990,38 @@ function myPasswordHtml() {
     '<div class="field"><label for="mypw-new2">New password again</label>' + passwordFieldHtml("mypw-new2", { autocomplete: "new-password" }) + "</div>" +
     '<div style="display:flex;gap:8px;"><button type="button" class="btn btn-primary btn-sm" id="mypw-save">Save new password</button><button type="button" class="btn btn-ghost btn-sm" id="mypw-cancel">Cancel</button></div></div>';
 }
+// "Set my Time Clock PIN" -- for clocking in/out on the canteen tablet (api/me.js setPin).
+let myPinOpen = false;
+function myPinHtml(session) {
+  if (session.type !== "staff" || !session.record.canClockInOut) return "";
+  if (!myPinOpen) return '<div style="margin:-6px 0 14px;"><button type="button" class="btn btn-ghost btn-sm" id="mypin-open">🔢 ' + (session.record.hasClockPin ? "Change my Time Clock PIN" : "Set my Time Clock PIN") + "</button>" +
+    '<div class="help-text" style="margin-top:4px;">' + (session.record.hasClockPin ? "✓ You have a PIN — use it to clock in and out on the canteen tablet." : "Lets you clock in and out on the canteen tablet.") + "</div></div>";
+  return '<div class="card card-pad" style="margin:4px 0 14px;"><div class="section-title" style="font-size:0.95rem;">Time Clock PIN</div>' +
+    '<p class="help-text" style="margin-top:-6px;">4 to 6 digits, for clocking in and out on the canteen tablet. Keep it to yourself.</p>' +
+    '<div class="field"><label for="mypin-new">New PIN</label><input id="mypin-new" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></div>' +
+    '<div class="field"><label for="mypin-new2">Same PIN again</label><input id="mypin-new2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></div>' +
+    '<div style="display:flex;gap:8px;"><button type="button" class="btn btn-primary btn-sm" id="mypin-save">Save PIN</button><button type="button" class="btn btn-ghost btn-sm" id="mypin-cancel">Cancel</button></div></div>';
+}
+function wireMyPin(session) {
+  const open = document.getElementById("mypin-open");
+  if (open) open.addEventListener("click", () => { myPinOpen = true; renderAvatarPickerModal(session); const f = document.getElementById("mypin-new"); if (f) f.focus(); });
+  const cancel = document.getElementById("mypin-cancel");
+  if (cancel) cancel.addEventListener("click", () => { myPinOpen = false; renderAvatarPickerModal(session); });
+  const save = document.getElementById("mypin-save");
+  if (save) save.addEventListener("click", async () => {
+    const a = document.getElementById("mypin-new").value.trim(), b = document.getElementById("mypin-new2").value.trim();
+    if (!/^\d{4,6}$/.test(a)) { toast("Choose 4 to 6 digits.", "warn"); return; }
+    if (a !== b) { toast("The two PINs don’t match.", "warn"); return; }
+    save.disabled = true;
+    const r = await callApi("me", { action: "setPin", pin: a });
+    save.disabled = false;
+    if (!r.ok) { toast(r.error, "warn"); return; }
+    myPinOpen = false; renderAvatarPickerModal(session);
+    toast("PIN saved — use it on the canteen tablet’s Staff clock.", "good");
+  });
+}
 function wireMyPassword(session) {
+  wireMyPin(session);
   const open = document.getElementById("mypw-open");
   if (open) open.addEventListener("click", () => { myPasswordOpen = true; renderAvatarPickerModal(session); const f = document.getElementById("mypw-cur"); if (f) f.focus(); });
   const cancel = document.getElementById("mypw-cancel");
@@ -4999,6 +5043,7 @@ function wireMyPassword(session) {
 }
 function closeAvatarPicker(session) {
   myPasswordOpen = false;
+  myPinOpen = false;
   avatarPickerOpen = false;
   renderAvatarPickerModal(session);
 }
@@ -5700,6 +5745,7 @@ const CLOCK_MODE = (function () {
   try { if (new URLSearchParams(location.search).get("clock") === "1") return true; } catch (e) {}
   return /\/clock\/?$/.test(location.pathname || "");
 })();
+let tcDayNewFor = null; // who "+ Add time" starts out for (admins; set from the timesheet)
 let tcDayEdit = null; // the entry id being edited in the calendar's day view, or "new" / "new-day"
 const TC_DAY_MS = 24 * 60 * 60 * 1000;
 function tcFmtTime(ms) { return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }); }
@@ -5814,7 +5860,7 @@ function tcQuickChips(target, mins) {
 function tcEntryFormHtml(session, dateISO, e) {
   const isNew = !e;
   const staffOpts = currentStaff().filter((s) => s.canClockInOut).sort((a, b) => a.name.localeCompare(b.name));
-  const who = e ? e.staffId : (session.type === "staff" && session.record.canClockInOut ? session.record.id : (staffOpts[0] || {}).id);
+  const who = e ? e.staffId : (tcDayNewFor && staffOpts.some((s) => s.id === tcDayNewFor) ? tcDayNewFor : session.type === "staff" && session.record.canClockInOut ? session.record.id : (staffOpts[0] || {}).id);
   const u = timeClockUsual(who, dateISO);
   const startV = e ? hhmmOf(e.clockInAt) : tcHhmm(u.start), endV = e ? (e.clockOutAt ? hhmmOf(e.clockOutAt) : "") : tcHhmm(u.end);
   return '<div class="tc-day-form">' +
@@ -5988,6 +6034,66 @@ function wireTimeClockIssues(session, rerender, C) {
       ig[key] = 1;
       const old = shiftDate(todayISO(), -30); Object.keys(ig).forEach((k) => { if (k.split("|")[1] < old) delete ig[k]; });
     }, "Okay — won’t ask about that day again.");
+  }));
+}
+
+// ---- weekly timesheet: one person's week, a row per day, fixable from each row ----
+let tsStaffId = null, tsWeek = null; // tsWeek: the Sunday of the week shown
+function timesheetWho(session) {
+  const list = isAdmin(session) ? currentStaff().filter((s) => s.canClockInOut).sort((a, b) => a.name.localeCompare(b.name)) : (session.type === "staff" && session.record.canClockInOut ? [session.record] : []);
+  if (!list.some((s) => s.id === tsStaffId)) tsStaffId = list.length ? (list.some((s) => s.id === session.record.id) ? session.record.id : list[0].id) : null;
+  return list;
+}
+function timesheetHtml(session) {
+  const who = timesheetWho(session);
+  if (!tsStaffId) return "";
+  const sun = tsWeek || sundayOnOrBefore(todayISO()), today = todayISO();
+  const days = []; for (let i = 0; i < 7; i++) days.push(shiftDate(sun, i));
+  const byDate = timeClockEntriesByDate();
+  let weekMs = 0;
+  const rows = days.map((d, i) => {
+    const es = (byDate.get(d) || []).filter((e) => e.staffId === tsStaffId).sort((a, b) => entrySortKeyMs(a) - entrySortKeyMs(b));
+    const worked = es.filter((e) => !e.dayOff), off = es.find((e) => e.dayOff);
+    const ms = worked.reduce((t, e) => t + (e.clockOutAt ? e.clockOutAt - e.clockInAt : 0), 0); weekMs += ms;
+    const prev = i > 0 ? (byDate.get(days[i - 1]) || []).filter((e) => e.staffId === tsStaffId && !e.dayOff && e.clockOutAt) : [];
+    const canFix = tcCanManage(session, tsStaffId) && d <= today;
+    const acts = !canFix ? "" : (worked.length || off ? '<button type="button" class="btn btn-ghost btn-sm" data-ts-fix="' + d + '">Fix</button>'
+      : '<button type="button" class="btn btn-ghost btn-sm" data-tci-usual="' + tsStaffId + "|" + d + '">Add usual</button>' + (prev.length ? '<button type="button" class="btn btn-ghost btn-sm" data-ts-same="' + d + '">Same as ' + escapeHtml(DAY_NAMES[jsDateFor(days[i - 1]).getDay()].slice(0, 3)) + "</button>" : "") + '<button type="button" class="btn btn-ghost btn-sm" data-ts-fix="' + d + '" data-new="1">Other…</button>');
+    return "<tr" + (d === today ? ' style="background:var(--surface-2);"' : "") + "><td><strong>" + escapeHtml(tcDay(d)) + "</strong></td><td>" +
+      (off ? '<span class="pill pill-muted">' + escapeHtml(off.dayOff) + " day</span> " : "") +
+      (worked.length ? worked.map((e) => escapeHtml(tcFmtTime(e.clockInAt) + " – " + (e.clockOutAt ? tcFmtTime(e.clockOutAt) : "now"))).join("<br>") : off ? "" : '<span class="help-text">—</span>') +
+      '</td><td class="num">' + (ms ? fmtDurationMs(ms) : "") + '</td><td><div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">' + acts + "</div></td></tr>";
+  }).join("");
+  return '<div class="card card-pad" id="ts-card" style="margin-bottom:16px;"><div class="section-title">Weekly timesheet</div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">' +
+    (who.length > 1 ? '<select id="ts-who" style="width:auto;">' + who.map((s) => '<option value="' + s.id + '"' + (s.id === tsStaffId ? " selected" : "") + ">" + escapeHtml(s.name) + "</option>").join("") + "</select>" : "<strong>" + escapeHtml((staffById(tsStaffId) || {}).name || "") + "</strong>") +
+    '<button type="button" class="btn btn-ghost btn-sm" id="ts-prev">&larr;</button><button type="button" class="btn btn-ghost btn-sm" id="ts-today">This week</button><button type="button" class="btn btn-ghost btn-sm" id="ts-next">&rarr;</button>' +
+    '<span class="help-text" style="margin:0;">' + escapeHtml(tcDay(days[0]) + " – " + tcDay(days[6])) + "</span></div>" +
+    '<div class="table-wrap"><table><thead><tr><th>Day</th><th>Time</th><th class="num">Hours</th><th></th></tr></thead><tbody>' + rows +
+    '<tr><td colspan="2"><strong>Week total</strong></td><td class="num"><strong>' + fmtDurationMs(weekMs) + "</strong></td><td></td></tr></tbody></table></div></div>";
+}
+function wireTimesheet(session, rerender, C) {
+  const box = C.querySelector("#ts-card"); if (!box) return;
+  const who = box.querySelector("#ts-who"); if (who) who.addEventListener("change", () => { tsStaffId = who.value; rerender(); });
+  const shift = (n) => { tsWeek = n === 0 ? null : shiftDate(tsWeek || sundayOnOrBefore(todayISO()), 7 * n); rerender(); };
+  box.querySelector("#ts-prev").addEventListener("click", () => shift(-1));
+  box.querySelector("#ts-next").addEventListener("click", () => shift(1));
+  box.querySelector("#ts-today").addEventListener("click", () => shift(0));
+  box.querySelectorAll("[data-ts-fix]").forEach((b) => b.addEventListener("click", () => {
+    const d = b.getAttribute("data-ts-fix");
+    timeClockCalMonth = d.slice(0, 7); timeClockCalSelected = d; tcDayEdit = b.getAttribute("data-new") ? "new" : null;
+    if (tcDayEdit === "new" && isAdmin(session)) tcDayNewFor = tsStaffId;
+    rerender();
+    const det = C.querySelector("#tc-cal-detail"); if (det) det.scrollIntoView({ block: "center", behavior: "smooth" });
+  }));
+  // "Add usual" reuses Needs a look's button handler
+  wireTimeClockIssues(session, rerender, { querySelector: (sel) => (sel === "#tc-issues" ? box : C.querySelector(sel)) });
+  box.querySelectorAll("[data-ts-same]").forEach((b) => b.addEventListener("click", () => {
+    const d = b.getAttribute("data-ts-same"), from = shiftDate(d, -1), sid = tsStaffId;
+    const src = (timeClockEntriesByDate().get(from) || []).filter((e) => e.staffId === sid && !e.dayOff && e.clockOutAt);
+    const copies = src.map((e) => ({ id: uid("tc"), staffId: sid, clockInAt: e.clockInAt + TC_DAY_MS, clockOutAt: e.clockOutAt + TC_DAY_MS, category: e.category || "Student", addedBy: tcWho(session), addedAt: appNow() }));
+    for (const x of copies) { const clash = findOverlappingTimeClockEntry(state.timeClock, sid, x.clockInAt, x.clockOutAt, null); if (clash) { toast(timeClockOverlapMessage(clash, (staffById(sid) || {}).name), "warn"); return; } if (x.clockOutAt > appNow()) { toast("That would end in the future.", "warn"); return; } }
+    tcSaveEdit(session, (ns) => { copies.forEach((x) => { if (!ns.timeClock.some((y) => y.id === x.id)) ns.timeClock.push(x); }); }, "Copied " + tcDay(from) + "’s hours to " + tcDay(d) + ".");
   }));
 }
 
@@ -9147,7 +9253,7 @@ function renderAdminSecurity(root) {
     (securityLog === null ? '<button type="button" class="btn btn-ghost" id="sec-log">Show the change log</button>'
       : securityLog.length ? '<div class="table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead><tbody>' + securityLog.map((e) =>
           "<tr><td>" + escapeHtml(new Date(e.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) + "</td><td>" + escapeHtml((e.who && e.who.name) || "—") + "</td><td>" +
-          escapeHtml({ setPassword: "Set a password", changeOwnPassword: "Changed their own password", resetAllStudents: "Reset all students’ passwords", signOut: "Signed someone out", movePasswords: "Moved passwords to the server", tvKey: "Connected a TV", pool: "Chipped into a pool", chazzan: "Recorded the chazzan", canteenBuy: "Bought at the canteen", canteenKey: "Connected the canteen tablet", canteenPair: "Connected the canteen tablet (code)", canteenManage: "Changed the canteen", shluchimAdd: "Added a Shluchim Fund donation", shluchimRemove: "Removed a Shluchim Fund donation", shluchimHook: "Connected ShulConnect to the Shluchim Fund", shluchimSpend: "Recorded Shluchim Fund spending", shluchimSpendRemove: "Removed Shluchim Fund spending", tvPair: "Connected a TV (code)" }[e.action] || e.action) +
+          escapeHtml({ setPassword: "Set a password", changeOwnPassword: "Changed their own password", resetAllStudents: "Reset all students’ passwords", signOut: "Signed someone out", movePasswords: "Moved passwords to the server", tvKey: "Connected a TV", pool: "Chipped into a pool", chazzan: "Recorded the chazzan", canteenBuy: "Bought at the canteen", canteenKey: "Connected the canteen tablet", canteenPair: "Connected the canteen tablet (code)", canteenManage: "Changed the canteen", shluchimAdd: "Added a Shluchim Fund donation", shluchimRemove: "Removed a Shluchim Fund donation", shluchimHook: "Connected ShulConnect to the Shluchim Fund", shluchimSpend: "Recorded Shluchim Fund spending", shluchimSpendRemove: "Removed Shluchim Fund spending", tvPair: "Connected a TV (code)", setClockPin: "Set their Time Clock PIN", tabletClock: "Clocked in/out on the canteen tablet" }[e.action] || e.action) +
           (e.details && (e.details.name || e.details.title) ? " — " + escapeHtml(e.details.name || e.details.title) : "") + (e.details && e.details.amount ? " (" + num2(e.details.amount) + ")" : "") + (e.action === "canteenBuy" && e.details ? " — " + escapeHtml((e.details.items || []).map((l) => (l.qty > 1 ? l.qty + "× " : "") + l.name).join(", ")) + " (" + num2(e.details.total) + (e.details.method === "cash" ? " cash" : e.details.method === "coins" ? " physical coins" : "") + (e.details.via === "tablet" ? ", on the tablet" : "") + ")" : "") + "</td></tr>").join("") + "</tbody></table></div>"
       : '<p class="help-text">Nothing yet.</p>') + "</div>";
   root.innerHTML = html;
@@ -9985,7 +10091,7 @@ function renderAdminTimeClock(root, session) {
   // list. Admin keeps the full picker (scoped to just the staff who actually use the clock, see
   // staffOptionsHtml above) so they can still backfill or fix anyone's time.
   html += timeClockIssuesHtml(session, true) +
-    '<div class="card card-pad" style="margin-bottom:16px;"><div class="section-title">Calendar</div><p class="help-text" style="margin-top:-6px;">Tap a day to see it, fix a session, or add missed time.</p><div style="max-width:560px;">' + timeClockCalendarHtml(session) + "</div></div>";
+    '<div class="card card-pad" style="margin-bottom:16px;"><div class="section-title">Calendar</div><p class="help-text" style="margin-top:-6px;">Tap a day to see it, fix a session, or add missed time.</p><div style="max-width:560px;">' + timeClockCalendarHtml(session) + "</div></div>" + timesheetHtml(session);
   html += '<div class="card card-pad">' +
     '<div class="section-title">Add a manual entry</div>' +
     '<p class="help-text" style="margin-top:-6px;">' + (admin ?
@@ -10143,6 +10249,7 @@ function renderAdminTimeClock(root, session) {
     const rerenderPage = () => { const sy = window.scrollY; renderAll(); window.scrollTo(0, sy); };
     wireTimeClockCalendar(session, rerenderPage, root);
     wireTimeClockIssues(session, rerenderPage, root);
+    wireTimesheet(session, rerenderPage, root);
   }
 
   const tcLogSortStaffTh = document.getElementById("tc-log-sort-staff");
@@ -14944,7 +15051,7 @@ async function kioskLoadItems() {
   return r;
 }
 function kioskSay(msg, warn) { KIOSK.msg = { msg, warn: !!warn, at: Date.now() }; kioskRender(); setTimeout(() => { if (KIOSK.msg && Date.now() - KIOSK.msg.at >= 2900) { KIOSK.msg = null; kioskRender(); } }, 3000); }
-function kioskReset() { KIOSK.cart.clear(); KIOSK.stage = "shop"; KIOSK.result = null; KIOSK.msg = null; closeScanner(); kioskRender(); }
+function kioskReset() { KIOSK.clock = null; KIOSK.cart.clear(); KIOSK.stage = "shop"; KIOSK.result = null; KIOSK.msg = null; closeScanner(); kioskRender(); }
 function kioskScanned(code) {
   KIOSK.lastAct = Date.now();
   if (KIOSK.stage !== "shop") return;
@@ -14968,7 +15075,7 @@ function kioskRender() {
     return;
   }
   const items = KIOSK.items, total = cartTotal(KIOSK.cart, items);
-  let html = '<div class="kiosk"><div class="kiosk-top"><div class="kiosk-title">TAG Canteen</div><div class="kiosk-top-r"><button type="button" class="btn btn-ghost kiosk-manage-btn" id="k-manage">⚙ Manage</button><button type="button" class="btn btn-primary" id="k-scan">📷 Scan</button></div></div>';
+  let html = '<div class="kiosk"><div class="kiosk-top"><div class="kiosk-title">TAG Canteen</div><div class="kiosk-top-r"><button type="button" class="btn btn-ghost kiosk-manage-btn" id="k-clock">🕘 Staff clock</button><button type="button" class="btn btn-ghost kiosk-manage-btn" id="k-manage">⚙ Manage</button><button type="button" class="btn btn-primary" id="k-scan">📷 Scan</button></div></div>';
   if (KIOSK.offline) html += '<div class="kiosk-banner">Can’t reach the server — check the Wi-Fi.</div>';
   if (KIOSK.msg) html += '<div class="kiosk-toast' + (KIOSK.msg.warn ? " warn" : "") + '">' + escapeHtml(KIOSK.msg.msg) + "</div>";
   html += '<div class="kiosk-body"><div class="kiosk-items">' + canteenGridHtml(items, KIOSK.cart) + "</div>" +
@@ -14998,6 +15105,7 @@ function kioskRender() {
       (KIOSK.result.first ? "<p>Paid <b>" + num2(KIOSK.result.total) + "</b> TAG coins. You have <b>" + num2(KIOSK.result.balance) + "</b> left.</p>" : "<p>Enjoy!</p>") +
       '<button type="button" class="btn btn-primary" id="k-done" style="width:100%;">Done</button></div></div>';
   }
+  if (KIOSK.stage === "clock") html += kioskClockHtml();
   html += '<button type="button" class="kiosk-exit" id="k-exit">Exit canteen mode</button></div>';
   // Keep what's typed in the pay form across a re-draw.
   const keepIds = ["k-user", "k-pass", "k-m-user", "k-m-pass"], keep = {};
@@ -15008,6 +15116,8 @@ function kioskRender() {
   if (focusId && document.getElementById(focusId)) document.getElementById(focusId).focus();
   wireCart(root, KIOSK.cart, items, () => { KIOSK.lastAct = Date.now(); kioskRender(); }, kioskSay);
   document.getElementById("k-scan").addEventListener("click", () => openScanner(kioskScanned, "Scan an item"));
+  document.getElementById("k-clock").addEventListener("click", kioskClockOpen);
+  if (KIOSK.stage === "clock") wireKioskClock(root);
   document.getElementById("k-manage").addEventListener("click", () => { KIOSK.stage = "mlogin"; KIOSK.payError = null; kioskRender(); setTimeout(() => { const el = document.getElementById("k-m-user"); if (el) el.focus(); }, 0); });
   const mCancel = document.getElementById("k-m-cancel");
   if (mCancel) mCancel.addEventListener("click", () => { KIOSK.stage = "shop"; KIOSK.payError = null; kioskRender(); });
@@ -15054,6 +15164,89 @@ function kioskRender() {
     if (!window.confirm("Leave canteen mode on this tablet?")) return;
     try { localStorage.removeItem(CANTEEN_FLAG_KEY); } catch (e) {}
     location.replace(location.pathname.replace(/\/canteen\/?$/, "/") + "?canteen=0");
+  });
+}
+// Staff clock on the tablet: tap your name, then your own PIN (api/canteen.js clockList / clock).
+async function kioskClockOpen() {
+  KIOSK.stage = "clock"; KIOSK.lastAct = Date.now();
+  KIOSK.clock = { step: "list", list: null, pin: "", err: null };
+  kioskRender();
+  const r = await kioskApi({ action: "clockList" });
+  if (!KIOSK.clock) return;
+  if (!r.ok) { KIOSK.clock.err = r.error || "Can’t reach the server — check the Wi-Fi."; kioskRender(); return; }
+  KIOSK.clock.list = r.staff; kioskRender();
+}
+function kioskClockHtml() {
+  const c = KIOSK.clock || {}, p = c.sel;
+  const t = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  let body = "";
+  if (c.step === "list") {
+    body = "<h2>Staff clock</h2><p class=\"sub\">Tap your name.</p>" + (c.err ? '<p style="color:var(--warn);font-weight:600;">' + escapeHtml(c.err) + "</p>" : "") +
+      (!c.list ? (c.err ? "" : "<p>Loading…</p>") : !c.list.length ? "<p>Nobody has Time Clock access yet.</p>" :
+        '<div class="kclock-names">' + c.list.map((x) => '<button type="button" class="kclock-name' + (x.since ? " is-in" : "") + '" data-kclock-who="' + escapeHtml(x.id) + '"><span>' + escapeHtml(x.name) + "</span><small>" + (x.since ? "In since " + escapeHtml(t(x.since)) : "Out") + "</small></button>").join("") + "</div>");
+  } else if (c.step === "nopin") {
+    body = "<h2>" + escapeHtml(p.name) + "</h2><p>You haven’t set a PIN yet. In the app on your phone, tap your picture › <b>Set my Time Clock PIN</b>, then come back.</p>";
+  } else if (c.step === "stale") {
+    const def = (() => { const ms = tcMsOn(schoolDateForMs(p.since), "17:15"); return ms > p.since ? "17:15" : hhmmOf(p.since + 3600000); })();
+    body = "<h2>" + escapeHtml(p.name) + "</h2><p>You’re still clocked in since <b>" + escapeHtml(new Date(p.since).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) + "</b>. When did you leave that day?</p>" +
+      '<input type="time" id="kclock-left" value="' + def + '" style="font-size:1.3rem;margin-bottom:12px;">' +
+      '<div class="pool-row" style="justify-content:center;"><button type="button" class="btn btn-primary" data-kclock-stale="in">Save, and clock in now</button><button type="button" class="btn btn-ghost" data-kclock-stale="only">Save only</button></div>';
+  } else if (c.step === "cat") {
+    body = "<h2>" + escapeHtml(p.name) + "</h2><p>It’s after hours — what’s this time for?</p><div class=\"kclock-cats\">" + TIME_CLOCK_CATEGORIES.map((x) => '<button type="button" class="btn btn-primary" data-kclock-cat="' + escapeHtml(x) + '">' + escapeHtml(x) + "</button>").join("") + "</div>";
+  } else if (c.step === "pin") {
+    const what = c.closeAt != null ? (c.thenIn ? "Fix the last session, then clock in" : "Fix the last session") : p.since ? "Clock out" : "Clock in";
+    body = "<h2>" + escapeHtml(p.name) + '</h2><p class="sub">' + escapeHtml(what) + " — type your PIN</p>" +
+      '<div class="kclock-dots">' + (c.pin.length ? "●".repeat(c.pin.length) : "&nbsp;") + "</div>" +
+      (c.err ? '<p style="color:var(--warn);font-weight:600;margin:4px 0;">' + escapeHtml(c.err) + "</p>" : "") +
+      '<div class="kclock-pad">' + ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"].map((k) => '<button type="button" class="kclock-key' + (k === "OK" ? " ok" : "") + '" data-kclock-key="' + k + '"' + (c.busy ? " disabled" : "") + ">" + (k === "OK" && c.busy ? "…" : k) + "</button>").join("") + "</div>";
+  } else if (c.step === "done") {
+    const r = c.result;
+    const msg = r.action === "in" ? "Clocked in at " + t(r.at) : r.action === "out" ? "Clocked out at " + t(r.at) + " (" + fmtDurationMs(r.at - r.since) + ")" : "Saved — clocked out " + new Date(r.closed).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+    body = '<div class="kiosk-check">✓</div><h2>' + escapeHtml(r.name) + "</h2><p style=\"font-size:1.2rem;\">" + escapeHtml(msg) + "</p>";
+  }
+  return '<div class="modal-backdrop"><div class="modal kclock">' + body +
+    (c.step === "done" ? '<button type="button" class="btn btn-primary" data-kclock-close style="width:100%;margin-top:10px;">Done</button>'
+      : '<div class="pool-row" style="justify-content:center;margin-top:12px;">' + (c.step !== "list" ? '<button type="button" class="btn btn-ghost" data-kclock-back>Back</button>' : "") + '<button type="button" class="btn btn-ghost" data-kclock-close>Close</button></div>') + "</div></div>";
+}
+function wireKioskClock(root) {
+  const c = KIOSK.clock; if (!c) return;
+  const touch = () => { KIOSK.lastAct = Date.now(); };
+  const on = (sel, fn) => root.querySelectorAll(sel).forEach((b) => b.addEventListener("click", () => { touch(); fn(b); }));
+  on("[data-kclock-close]", () => kioskReset());
+  on("[data-kclock-back]", () => { Object.assign(c, { step: "list", sel: null, pin: "", err: null, closeAt: null, thenIn: false, category: null }); kioskRender(); });
+  const next = () => { // after picking a name (and fixing a forgotten session): the category if needed, then the PIN
+    const p = c.sel, goingIn = !p.since || c.thenIn;
+    c.step = goingIn && !c.category && timeClockIsAfterHoursAt(Date.now()) && (c.closeAt == null || c.thenIn) ? "cat" : "pin";
+    kioskRender();
+  };
+  on("[data-kclock-who]", (b) => {
+    const p = (c.list || []).find((x) => x.id === b.getAttribute("data-kclock-who")); if (!p) return;
+    Object.assign(c, { sel: p, pin: "", err: null, closeAt: null, thenIn: false, category: null });
+    if (!p.pin) { c.step = "nopin"; kioskRender(); return; }
+    if (p.since && timeClockIsStale({ clockInAt: p.since }, Date.now())) { c.step = "stale"; kioskRender(); return; }
+    next();
+  });
+  on("[data-kclock-stale]", (b) => {
+    const v = root.querySelector("#kclock-left").value; let ms = tcMsOn(schoolDateForMs(c.sel.since), v);
+    if (ms != null && ms <= c.sel.since) ms += TC_DAY_MS;
+    if (ms == null || ms <= c.sel.since || ms > Date.now()) { toast("Pick a time after you clocked in that’s already passed.", "warn"); return; }
+    c.closeAt = ms; c.thenIn = b.getAttribute("data-kclock-stale") === "in";
+    next();
+  });
+  on("[data-kclock-cat]", (b) => { c.category = b.getAttribute("data-kclock-cat"); c.step = "pin"; kioskRender(); });
+  on("[data-kclock-key]", async (b) => {
+    if (c.busy) return;
+    const k = b.getAttribute("data-kclock-key");
+    if (k === "⌫") { c.pin = c.pin.slice(0, -1); c.err = null; kioskRender(); return; }
+    if (k !== "OK") { if (c.pin.length < 6) c.pin += k; c.err = null; kioskRender(); return; }
+    if (c.pin.length < 4) { c.err = "Type your PIN (4 to 6 digits)."; kioskRender(); return; }
+    c.busy = true; kioskRender();
+    const r = await kioskApi({ action: "clock", staffId: c.sel.id, pin: c.pin, category: c.category || undefined, closeAt: c.closeAt != null ? c.closeAt : undefined, thenIn: c.thenIn || undefined });
+    if (KIOSK.clock !== c) return;
+    c.busy = false; c.pin = "";
+    if (!r.ok) { c.err = r.error; kioskRender(); return; }
+    c.step = "done"; c.result = r; kioskRender();
+    setTimeout(() => { if (KIOSK.clock === c && c.step === "done") kioskReset(); }, 5000);
   });
 }
 // Pairing by code (api/canteen.js pairStart / pairCheck): show a code, wait for an admin to type

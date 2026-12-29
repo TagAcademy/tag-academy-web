@@ -2,6 +2,8 @@
 //
 //   changePassword { current, next }  change their own password: the current one has to be right,
 //                  and the new one needs at least 6 characters. Stored scrambled in creds/.
+//   setPin { pin }  staff with Time Clock access: set their own 4-6 digit PIN for clocking in/out
+//                  on the canteen tablet (stored scrambled in pins/, see _server.js verifyPin)
 //   buy  { cart: [{id, qty}], date, method }  buy from the canteen: method "tag" (default) takes it
 //                  from their own TAG coins; "cash" / "coins" (physical TAG coins, into the canteen
 //                  box) just records the sale and the stock (see _canteen.js)
@@ -24,6 +26,16 @@ module.exports = async (req, res) => {
       });
       await S.audit({ uid: me.uid, name: me.name }, "canteenBuy", { total: out.total, items: out.lines, method });
       return S.send(res, 200, { ok: true, total: out.total, balance: out.balance, method });
+    }
+    if (b.action === "setPin") {
+      if (me.ptype !== "staff" || !me.rec.canClockInOut) return S.send(res, 403, { ok: false, error: "Only staff who use the Time Clock have a PIN." });
+      const pin = String(b.pin || "");
+      if (!/^\d{4,6}$/.test(pin)) return S.send(res, 400, { ok: false, error: "Choose 4 to 6 digits." });
+      if (/^(\d)\1+$/.test(pin) || "0123456789".includes(pin) || "9876543210".includes(pin)) return S.send(res, 400, { ok: false, error: "That PIN is too easy to guess — choose another." });
+      await S.pinRef(me.id).set({ hash: await S.hashPassword(pin), setAt: Date.now() });
+      await S.changeState((st) => { const s = (st.staff || []).find((x) => x.id === me.id); if (s) s.hasClockPin = true; return st; });
+      await S.audit({ uid: me.uid, name: me.name }, "setClockPin", { name: me.name });
+      return S.send(res, 200, { ok: true });
     }
     if (b.action !== "changePassword") return S.send(res, 400, { ok: false, error: "Unknown action." });
     const next = String(b.next || "");
