@@ -15061,6 +15061,7 @@ function kioskScanned(code) {
 function kioskRender() {
   const root = document.getElementById("kiosk-root");
   if (!root) return;
+  if (KIOSK.manage) return; // the manager's pages are on screen (kioskRenderManage) -- never draw the shop over them
   if (!KIOSK.key) {
     // Not connected: show a code an admin types in Canteen › Canteen tablet (see kioskPair).
     const pc = KIOSK.pair;
@@ -15330,10 +15331,17 @@ async function initKiosk() {
   kioskRender();
   // Fresh prices and stock every minute; a cart or pay screen left alone for 90 seconds clears.
   setInterval(async () => {
-    if (KIOSK.key && KIOSK.stage === "shop") { await kioskLoadItems(); if (!document.getElementById("scan-backdrop")) kioskRender(); }
+    if (KIOSK.key && KIOSK.stage === "shop" && !KIOSK.manage) { await kioskLoadItems(); if (!document.getElementById("scan-backdrop") && !KIOSK.manage) kioskRender(); }
     if (!KIOSK.manage && (KIOSK.cart.size || KIOSK.stage !== "shop") && Date.now() - KIOSK.lastAct > 90000 && !KIOSK.busy) kioskReset();
   }, 60000);
-  setInterval(() => { if (KIOSK.manage && Date.now() - KIOSK.lastAct > 180000) { kioskManageDone(); toast("Signed out of managing — the tablet is back to the shop."); } }, 15000);
+  // Managing signs out after 3 minutes with no tap or typing, with a warning 30 seconds before.
+  setInterval(() => {
+    if (!KIOSK.manage) return;
+    const idle = Date.now() - KIOSK.lastAct;
+    if (idle > 180000) { KIOSK.warned = false; kioskManageDone(); toast("Signed out of managing — the tablet is back to the shop."); }
+    else if (idle > 150000 && !KIOSK.warned) { KIOSK.warned = true; toast("Still there? Tap anywhere to stay signed in.", "warn"); }
+    else if (idle < 150000) KIOSK.warned = false;
+  }, 5000);
   document.addEventListener("pointerdown", () => { KIOSK.lastAct = Date.now(); }, true);
   // A USB/Bluetooth barcode scanner types the code fast and presses Enter.
   let buf = "", last = 0;
