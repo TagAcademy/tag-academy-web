@@ -1858,6 +1858,26 @@ html.kiosk-mode #login-root, html.kiosk-mode #shell, html.kiosk-mode #tv-root { 
 .kiosk-pair-code { font-family: var(--font-display); font-size: 4.5rem; font-weight: 800; letter-spacing: .12em; margin: 18px 0 8px; color: var(--ink); line-height: 1; }
 .kiosk-center { max-width: 460px; margin: 15vh auto 0; text-align: center; }
 .kiosk-top-r { display: flex; gap: 10px; align-items: center; }
+.sched-add { padding: 12px; border-radius: 12px; background: var(--surface-2, #eef1f5); margin-bottom: 14px; }
+.sched-list { display: flex; flex-direction: column; gap: 8px; }
+.sched-card { border: 1px solid var(--line, #dde2e8); border-radius: 12px; padding: 8px 10px; background: var(--surface, #fff); }
+.sched-head { display: flex; gap: 8px; align-items: center; }
+.sched-num { font-weight: 800; color: var(--muted); min-width: 1.6em; text-align: center; }
+.sched-name { flex: 1; font-weight: 700; min-width: 0; }
+.sched-move { display: flex; gap: 4px; flex-shrink: 0; }
+.sched-move .btn { min-width: 40px; }
+.sched-days { display: flex; gap: 4px; margin-top: 8px; }
+.sched-day { flex: 1; max-width: 64px; border: 1px solid var(--line, #dde2e8); background: var(--surface, #fff); border-radius: 999px; padding: 6px 0; font-weight: 700; font-size: 0.8rem; cursor: pointer; color: var(--muted); min-width: 0; }
+.sched-day.on { background: var(--accent, #2f6fed); border-color: var(--accent, #2f6fed); color: #fff; }
+.sched-opts { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; margin-top: 8px; font-size: 0.78rem; color: var(--muted); }
+.sched-opts select, .sched-opts input { padding-top: 6px; padding-bottom: 6px; font-size: 0.85rem; }
+.sched-opts label { display: flex; flex-direction: column; gap: 3px; font-weight: 600; }
+.sched-opts select, .sched-opts input[type=number] { width: auto; min-width: 0; }
+.sched-opts .sched-max { width: 64px; }
+.sched-opts .sched-cat { max-width: 120px; }
+.sched-opts .sched-after { max-width: 110px; }
+.sched-opts .sched-check { flex-direction: row; align-items: center; gap: 6px; padding-bottom: 8px; }
+
 .kclock { max-width: 560px; text-align: center; }
 .kclock-names { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
 .kclock-name { display: flex; flex-direction: column; gap: 2px; padding: 16px 10px; border-radius: 14px; border: 2px solid var(--line, #dde2e8); background: var(--surface-2, #eef1f5); font-size: 1.15rem; font-weight: 700; cursor: pointer; color: inherit; }
@@ -9341,32 +9361,33 @@ function renderAdmin(root) {
 }
 
 function renderAdminSchedule(root) {
+  const periods = state.settings.periods;
+  const shortDay = (d) => d === "Shabbos" ? "Shab" : d.slice(0, 3);
   let html = '<div class="card card-pad"><div class="section-title">Weekly class schedule</div>' +
-    '<p class="help-text">Check every day a period runs, or rename a class right in its row. Add a class below, or remove one that’s no longer used — past attendance for a removed class is kept, not deleted, and comes back if you add a class with the exact same name again. Renaming a class keeps its past attendance under the new name. For a class that’s still on the regular schedule but just didn’t happen on one particular day (a trip, a schedule change), don’t remove it here — go to Today’s page for that date, pick the class, and click “Didn’t happen today” instead; that keeps the class in the schedule but leaves that one day out of Today at a glance, reports, and every average.</p>';
-  html += '<div class="field-row" style="align-items:flex-end;max-width:480px;">' +
-    '<div class="field" style="flex:1;"><label for="np-name">New class name</label><input type="text" id="np-name" placeholder="e.g. Chavrusa"></div>' +
-    '<div class="field" style="flex-shrink:0;"><button class="btn btn-ghost btn-sm" id="np-add" type="button">Add class</button></div></div>';
-  html += '<p class="help-text" style="margin-top:-6px;">The order below is the order classes appear in every dropdown (Today’s Class/period picker, reports, etc.) — drag the handle to reorder. Category controls which Leaderboard(s) a class counts toward — Torah, Avoda, or Gemilas Chassidim classes are combined into one score there; “Other” classes still count toward the overall Attendance/Participation boards. Max score is what a full mark in that class is worth — most classes are a normal 1, but a shorter or supplementary class can be set lower (e.g. 0.3 or 0.1) so it counts for proportionally less of a student’s blended average. This is the default for every day the class runs; to make one specific day of the week worth something different (e.g. Kriah is a quick 0.3 on Monday/Thursday but the real thing, worth a full 1, on Shabbos), go to Today’s page, pick that class on that day, and click “Edit” on its “Worth up to” pill. Always bonus means marks in that class only ever help a student’s average, never hurt it — every day, automatically, without needing to toggle it each morning from Today’s page (which is still there for a one-off bonus day on some other class).</p>';
-  html += '<div class="table-wrap"><table><thead><tr><th style="width:36px;">Order</th><th class="sticky-col-l" style="min-width:150px;">Period</th><th style="min-width:212px;">Category</th><th style="min-width:100px;">Max score</th><th style="min-width:100px;">Always bonus</th>' + DAY_NAMES.map((d) => "<th>" + d.slice(0, 3) + "</th>").join("") + "<th></th></tr></thead><tbody>";
-  state.settings.periods.forEach((p, i) => {
-    html += '<tr data-period-row="' + escapeHtml(p) + '"><td style="white-space:nowrap;">' +
-      '<button class="btn btn-ghost btn-sm drag-handle" type="button" data-drag-handle title="Drag to reorder">⠿</button>' +
-      "</td>";
-    html += '<td class="sticky-col-l"><input type="text" class="period-name-input" data-original="' + escapeHtml(p) + '" value="' + escapeHtml(p) + '"></td>';
-    const currentCat = categoryFor(p);
-    html += '<td><select class="period-category-input" data-original="' + escapeHtml(p) + '">' +
-      PERIOD_CATEGORIES.map((c) => '<option value="' + c.id + '"' + (c.id === currentCat ? " selected" : "") + '>' + escapeHtml(c.label) + "</option>").join("") +
-      "</select></td>";
-    html += '<td><input type="number" class="period-max-input" data-original="' + escapeHtml(p) + '" value="' + periodMaxFor(p) + '" min="0.05" max="1" step="0.05" title="A full mark in this class is worth this many points toward the blended average"></td>';
-    const alwaysBonus = (state.settings.alwaysBonusPeriods || []).includes(p);
-    html += '<td style="text-align:center;"><input type="checkbox" class="period-always-bonus-input" data-original="' + escapeHtml(p) + '"' + (alwaysBonus ? " checked" : "") + ' title="Marks in this class only ever help the average, never hurt it -- every day"></td>';
-    DAY_NAMES.forEach((d) => {
-      const checked = (state.settings.schedule[p] || []).includes(d);
-      html += '<td style="text-align:center;"><input type="checkbox" data-period="' + escapeHtml(p) + '" data-day="' + d + '" ' + (checked ? "checked" : "") + "></td>";
-    });
-    html += '<td><button class="btn btn-ghost btn-sm" data-remove-period="' + escapeHtml(p) + '" type="button">Remove</button></td></tr>';
+    '<p class="help-text" style="margin-top:-6px;">Each change saves by itself. Tap the days a class runs; use ▲ ▼ (or “Move after…”) to put it in place — this order is the order classes show everywhere. Removing a class keeps its past attendance, and it comes back if you add a class with the exact same name.</p>';
+  // Add a class, already in the right place and on the right days.
+  html += '<div class="sched-add"><div class="field-row" style="align-items:flex-end;">' +
+    '<div class="field" style="flex:1;min-width:160px;"><label for="np-name">New class name</label><input type="text" id="np-name" placeholder="e.g. Hisbonenus"></div>' +
+    '<div class="field" style="flex:1;min-width:160px;"><label for="np-after">Place after</label><select id="np-after"><option value="__first">(first)</option>' +
+    periods.map((p, i) => '<option value="' + escapeHtml(p) + '"' + (i === periods.length - 1 ? " selected" : "") + ">" + escapeHtml(p) + "</option>").join("") + "</select></div></div>" +
+    '<div class="sched-days" id="np-days">' + DAY_NAMES.map((d) => '<button type="button" class="sched-day" data-np-day="' + d + '" aria-pressed="false">' + shortDay(d) + "</button>").join("") + "</div>" +
+    '<button class="btn btn-primary btn-sm" id="np-add" type="button" style="margin-top:10px;">Add class</button></div>';
+  html += '<div class="sched-list">';
+  periods.forEach((p, i) => {
+    const days = state.settings.schedule[p] || [], cat = categoryFor(p), alwaysBonus = (state.settings.alwaysBonusPeriods || []).includes(p);
+    html += '<div class="sched-card" data-sched="' + escapeHtml(p) + '">' +
+      '<div class="sched-head"><span class="sched-num">' + (i + 1) + '</span><input type="text" class="sched-name" value="' + escapeHtml(p) + '" aria-label="Class name">' +
+      '<span class="sched-move"><button type="button" class="btn btn-ghost btn-sm" data-sched-up' + (i === 0 ? " disabled" : "") + ' aria-label="Move up">▲</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-sched-down' + (i === periods.length - 1 ? " disabled" : "") + ' aria-label="Move down">▼</button></span></div>' +
+      '<div class="sched-days">' + DAY_NAMES.map((d) => '<button type="button" class="sched-day' + (days.includes(d) ? " on" : "") + '" data-sched-day="' + d + '" aria-pressed="' + (days.includes(d) ? "true" : "false") + '">' + shortDay(d) + "</button>").join("") + "</div>" +
+      '<div class="sched-opts">' +
+      '<label>Category <select class="sched-cat">' + PERIOD_CATEGORIES.map((c) => '<option value="' + c.id + '"' + (c.id === cat ? " selected" : "") + ">" + escapeHtml(c.label) + "</option>").join("") + "</select></label>" +
+      '<label>Max <input type="number" class="sched-max" value="' + periodMaxFor(p) + '" min="0.05" max="1" step="0.05" title="A full mark in this class is worth this many points toward the blended average"></label>' +
+      '<label class="sched-check"><input type="checkbox" class="sched-bonus"' + (alwaysBonus ? " checked" : "") + "> Bonus</label>" +
+      '<label>Move after <select class="sched-after"><option value="">…</option><option value="__first">(first)</option>' + periods.filter((x) => x !== p).map((x) => '<option value="' + escapeHtml(x) + '">' + escapeHtml(x) + "</option>").join("") + "</select></label>" +
+      '<button type="button" class="btn btn-ghost btn-sm" data-sched-remove style="margin-left:auto;color:var(--warn);" aria-label="Remove">✕</button></div></div>';
   });
-  html += "</tbody></table></div><button class=\"btn btn-primary btn-sm\" id=\"s-schedule-save\" style=\"margin-top:12px;\">Save schedule</button></div>";
+  html += "</div></div>";
 
   const liveCfg = liveScheduleConfig();
   html += '<div class="card card-pad" style="margin-top:16px;"><div class="section-title">Live schedule (Google Calendar)</div>';
@@ -9385,91 +9406,88 @@ function renderAdminSchedule(root) {
   html += "</div>";
 
   root.innerHTML = html;
-  document.getElementById("s-schedule-save").addEventListener("click", async () => {
-    // Read renames (keyed by each row's original name) and the day checkboxes (also keyed by
-    // original name, since that's what the checkboxes' data-period still points at).
-    const renameOf = {};
-    let renameError = "";
-    root.querySelectorAll(".period-name-input").forEach((inp) => {
-      const original = inp.getAttribute("data-original");
-      const next = inp.value.trim();
-      if (!next) renameError = "A class name can’t be blank.";
-      renameOf[original] = next;
-    });
-    const finalNames = state.settings.periods.map((p) => renameOf[p]);
-    if (!renameError && new Set(finalNames).size !== finalNames.length) renameError = "Two classes can’t have the same name.";
-    if (renameError) { toast(renameError, "warn"); return; }
-
-    const schedByOriginal = {};
-    state.settings.periods.forEach((p) => { schedByOriginal[p] = []; });
-    root.querySelectorAll("input[data-period]").forEach((cb) => { if (cb.checked) schedByOriginal[cb.getAttribute("data-period")].push(cb.getAttribute("data-day")); });
-    const categoryByOriginal = {};
-    root.querySelectorAll(".period-category-input").forEach((sel) => { categoryByOriginal[sel.getAttribute("data-original")] = sel.value; });
-    // Same clamp/fallback as periodMaxFor -- a blank, zero, negative, or >1 entry just falls
-    // back to a normal full-weight 1 rather than blocking the whole save over one bad number.
-    const maxByOriginal = {};
-    root.querySelectorAll(".period-max-input").forEach((inp) => {
-      const n = Number(inp.value);
-      maxByOriginal[inp.getAttribute("data-original")] = (inp.value !== "" && !isNaN(n) && n > 0 && n <= 1) ? n : 1;
-    });
-    const alwaysBonusByOriginal = {};
-    root.querySelectorAll(".period-always-bonus-input").forEach((cb) => { alwaysBonusByOriginal[cb.getAttribute("data-original")] = cb.checked; });
-
-    const newState = JSON.parse(JSON.stringify(state));
-    newState.settings.periods = finalNames;
-    const newSched = {};
-    const newCategories = {};
-    const newMax = {};
-    const newMaxByDay = {};
-    const newAlwaysBonus = [];
-    state.settings.periods.forEach((p) => {
-      newSched[renameOf[p]] = schedByOriginal[p];
-      newCategories[renameOf[p]] = categoryByOriginal[p] || categoryFor(p);
-      newMax[renameOf[p]] = maxByOriginal[p] || periodMaxFor(p);
-      // Per-day-of-week overrides (see periodMaxFor/wirePeriodMaxEdit) follow a rename the same
-      // way the plain default above does -- a class's Shabbos override shouldn't vanish just
-      // because its name changed.
-      if (state.settings.periodMaxByDay && state.settings.periodMaxByDay[p]) newMaxByDay[renameOf[p]] = state.settings.periodMaxByDay[p];
-      if (alwaysBonusByOriginal[p]) newAlwaysBonus.push(renameOf[p]);
-    });
-    newState.settings.schedule = newSched;
-    newState.settings.periodCategories = newCategories;
-    newState.settings.periodMax = newMax;
-    newState.settings.periodMaxByDay = newMaxByDay;
-    newState.settings.alwaysBonusPeriods = newAlwaysBonus;
-    // Carry past attendance over to the new name for anything actually renamed.
-    state.settings.periods.forEach((p) => {
-      const next = renameOf[p];
-      if (next === p) return;
-      newState.attendance.forEach((rec) => {
-        if (rec.scores && Object.prototype.hasOwnProperty.call(rec.scores, p)) {
-          rec.scores[next] = rec.scores[p];
-          delete rec.scores[p];
-        }
-      });
-    });
-    const res = await saveState(newState);
-    if (res.ok || res.local) { toast("Schedule saved.", "good"); renderAll(); }
-  });
-  document.getElementById("np-add").addEventListener("click", async () => {
-    const nameInput = document.getElementById("np-name");
-    const name = nameInput.value.trim();
+  // Every change is a small edit by class name, so it re-applies cleanly if someone else saved first.
+  const keepScroll = async (mutate, msg) => {
+    const y = window.scrollY;
+    const res = await saveEdit((ns) => { mutate(ns.settings); return ns; });
+    if (res.ok || res.local) { if (msg) toast(msg, "good"); renderAll(); window.scrollTo(0, y); }
+    return res;
+  };
+  const moveTo = (settings, name, afterName) => { // afterName: "__first" or a class name
+    const list = settings.periods.filter((x) => x !== name);
+    if (!settings.periods.includes(name)) return;
+    const at = afterName === "__first" ? 0 : list.indexOf(afterName) + 1;
+    if (afterName !== "__first" && at === 0) return; // that class is gone
+    list.splice(at, 0, name); settings.periods = list;
+  };
+  // New class: name, place, days.
+  root.querySelectorAll("[data-np-day]").forEach((b) => b.addEventListener("click", () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on ? "true" : "false"); b.classList.toggle("on", on); }));
+  document.getElementById("np-add").addEventListener("click", () => {
+    const name = document.getElementById("np-name").value.trim(), after = document.getElementById("np-after").value;
+    const days = Array.from(root.querySelectorAll('[data-np-day][aria-pressed="true"]')).map((b) => b.getAttribute("data-np-day"));
     if (!name) { toast("Enter a class name.", "warn"); return; }
     if (state.settings.periods.includes(name)) { toast("There’s already a class called “" + name + "”.", "warn"); return; }
-    const newState = JSON.parse(JSON.stringify(state));
-    newState.settings.periods.push(name);
-    newState.settings.schedule[name] = [];
-    const res = await saveState(newState);
-    if (res.ok || res.local) { toast("Added " + name + " — check off the days it runs below, then save the schedule.", "good"); renderAll(); }
+    keepScroll((st) => {
+      if (st.periods.includes(name)) return;
+      st.periods.push(name); st.schedule = st.schedule || {}; st.schedule[name] = days;
+      moveTo(st, name, after);
+    }, "Added " + name + (days.length ? "" : " — tap the days it runs") + ".");
   });
-  root.querySelectorAll("[data-remove-period]").forEach((btn) => btn.addEventListener("click", async () => {
-    const name = btn.getAttribute("data-remove-period");
-    const newState = JSON.parse(JSON.stringify(state));
-    newState.settings.periods = newState.settings.periods.filter((p) => p !== name);
-    delete newState.settings.schedule[name];
-    const res = await saveState(newState);
-    if (res.ok || res.local) { toast("Removed " + name + " from the schedule.", "good"); renderAll(); }
-  }));
+  root.querySelectorAll("[data-sched]").forEach((card) => {
+    const name = card.getAttribute("data-sched");
+    card.querySelectorAll("[data-sched-day]").forEach((b) => b.addEventListener("click", () => {
+      const d = b.getAttribute("data-sched-day"), on = !b.classList.contains("on");
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+      keepScroll((st) => {
+        st.schedule = st.schedule || {};
+        const cur = (st.schedule[name] || []).filter((x) => x !== d);
+        if (on) cur.push(d);
+        st.schedule[name] = DAY_NAMES.filter((x) => cur.includes(x));
+      });
+    }));
+    const step = (dir) => keepScroll((st) => {
+      const i = st.periods.indexOf(name), j = i + dir;
+      if (i < 0 || j < 0 || j >= st.periods.length) return;
+      [st.periods[i], st.periods[j]] = [st.periods[j], st.periods[i]];
+    });
+    card.querySelector("[data-sched-up]").addEventListener("click", () => step(-1));
+    card.querySelector("[data-sched-down]").addEventListener("click", () => step(1));
+    card.querySelector(".sched-after").addEventListener("change", (e) => { const v = e.target.value; if (v) keepScroll((st) => moveTo(st, name, v), "Moved " + name + "."); });
+    card.querySelector(".sched-cat").addEventListener("change", (e) => { const v = e.target.value; keepScroll((st) => { st.periodCategories = st.periodCategories || {}; st.periodCategories[name] = v; }); });
+    card.querySelector(".sched-max").addEventListener("change", (e) => {
+      const n = Number(e.target.value), v = e.target.value !== "" && !isNaN(n) && n > 0 && n <= 1 ? n : 1;
+      keepScroll((st) => { st.periodMax = st.periodMax || {}; st.periodMax[name] = v; });
+    });
+    card.querySelector(".sched-bonus").addEventListener("change", (e) => {
+      const on = e.target.checked;
+      keepScroll((st) => { const l = (st.alwaysBonusPeriods || []).filter((x) => x !== name); if (on) l.push(name); st.alwaysBonusPeriods = l; });
+    });
+    const nameInp = card.querySelector(".sched-name");
+    nameInp.addEventListener("keydown", (e) => { if (e.key === "Enter") nameInp.blur(); });
+    nameInp.addEventListener("change", async () => {
+      const next = nameInp.value.trim();
+      if (next === name) return;
+      if (!next) { toast("A class name can’t be blank.", "warn"); nameInp.value = name; return; }
+      if (state.settings.periods.includes(next)) { toast("There’s already a class called “" + next + "”.", "warn"); nameInp.value = name; return; }
+      const y = window.scrollY;
+      const res = await saveEdit((ns) => {
+        const st = ns.settings, i = st.periods.indexOf(name);
+        if (i < 0 || st.periods.includes(next)) return ns;
+        st.periods[i] = next;
+        const move = (obj) => { if (obj && Object.prototype.hasOwnProperty.call(obj, name)) { obj[next] = obj[name]; delete obj[name]; } };
+        [st.schedule, st.periodCategories, st.periodMax, st.periodMaxByDay].forEach(move);
+        st.alwaysBonusPeriods = (st.alwaysBonusPeriods || []).map((x) => (x === name ? next : x));
+        // Past marks follow the new name (older months too -- see archSplit).
+        (ns.attendance || []).concat(ns.staffAttendance || []).forEach((rec) => move(rec.scores));
+        return ns;
+      });
+      if (res.ok || res.local) { toast("Renamed to " + next + ".", "good"); renderAll(); window.scrollTo(0, y); } else nameInp.value = name;
+    });
+    card.querySelector("[data-sched-remove]").addEventListener("click", () => {
+      if (!window.confirm("Remove " + name + " from the schedule? Its past attendance is kept.")) return;
+      keepScroll((st) => { st.periods = st.periods.filter((x) => x !== name); if (st.schedule) delete st.schedule[name]; }, "Removed " + name + ".");
+    });
+  });
 
   document.getElementById("live-cal-save").addEventListener("click", async () => {
     const enabled = document.getElementById("live-cal-enabled").checked;
@@ -9499,7 +9517,6 @@ function renderAdminSchedule(root) {
       resultEl.innerHTML = '<span class="pill pill-warn">Couldn\'t connect (' + escapeHtml(result.reason || "unknown error") + (result.detail ? ": " + escapeHtml(result.detail) : "") + '). Double-check the calendar is public with "See all event details," and that the API key is valid and allows this site.</span>';
     }
   });
-  wireScheduleDrag(root);
 }
 /* Drag-to-reorder for the schedule table -- pointer events (not the HTML5 drag-and-drop API,
    which real touch devices don't support) so this works the same with a mouse or a thumb.
