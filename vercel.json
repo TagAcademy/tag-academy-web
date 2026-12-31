@@ -11,6 +11,9 @@
     },
     "api/health.js": {
       "includeFiles": "index.html"
+    },
+    "api/trips.js": {
+      "maxDuration": 60
     }
   },
   "rewrites": [

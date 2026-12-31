@@ -2015,6 +2015,35 @@ html.kiosk-mode #login-root, html.kiosk-mode #shell, html.kiosk-mode #tv-root { 
 .sh-amt { font-family: var(--font-display); font-weight: 800; font-size: 1.1rem; color: var(--good); }
 .sh-del { color: var(--muted); }
 .sh-admin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* ===================== Trips (see renderTrips) ===================== */
+.trip-picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.trip-picks.two { grid-template-columns: 1fr 1fr; }
+.trip-pick { min-height: 54px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+.trip-pick.active { background: var(--brand-soft); color: var(--brand-ink); border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); }
+.trip-shots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.trip-shot { position: relative; display: flex; align-items: center; justify-content: center; min-height: 130px; padding: 14px; border: 2px dashed var(--brand); border-radius: 12px; background: var(--brand-soft); color: var(--brand-ink); text-align: center; cursor: pointer; overflow: hidden; }
+.trip-shot input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.trip-shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.trip-shot-txt { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.trip-shot-txt svg { width: 30px; height: 30px; }
+.trip-shot small { font-size: 0.8rem; font-weight: 500; }
+.trip-shot.is-done { border-style: solid; border-color: var(--good); }
+.trip-shot.is-done .trip-shot-txt { background: rgba(0, 0, 0, 0.68); color: #fff; padding: 8px 12px; border-radius: 8px; }
+.trip-shot.is-done svg { display: none; }
+.trip-shot.is-off { border-color: var(--line-strong); background: var(--surface-2); color: var(--muted); cursor: not-allowed; }
+.trip-shot:focus-within { outline: 3px solid var(--brand); outline-offset: 2px; }
+.trip-now h2 { margin: 8px 0 2px; }
+.trip-prob { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0 14px; font-weight: 600; cursor: pointer; }
+.trip-prob input { width: 20px; height: 20px; flex-shrink: 0; margin: 1px 0 0; }
+.trip-go { width: 100%; padding: 14px; font-size: 1.05rem; justify-content: center; }
+.trip-forgot { width: 100%; margin-top: 10px; justify-content: center; }
+.trip-saving { text-align: center; font-weight: 700; padding: 40px 0; }
+.trip-row { flex-wrap: wrap; }
+.trip-row .sh-who { flex-basis: 180px; }
+.trip-problem { color: var(--warn) !important; font-weight: 700; }
+.trip-steps { padding-left: 18px; }
+.trip-steps li { margin-bottom: 8px; }
+.trip-script { width: 100%; font-family: var(--font-mono); font-size: 0.7rem; margin-bottom: 10px; }
 .sh-admin-row input { width: 140px; }
 .sh-form { border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-top: 12px; background: var(--surface-2); }
 .sh-form textarea { width: 100%; font-family: var(--font-mono); font-size: 0.85rem; }
@@ -4721,6 +4750,9 @@ const ROUTES = [
   // Donations to the Shluchim Fund (from ShulConnect): only admins and staff given "Shluchim Fund
   // access" in Admin > Staff Accounts -- the server (api/shluchim.js) checks this too.
   { id: "shluchim", label: "Shluchim Fund", icon: "heart", roles: ["admin", "teacher", "limited"], visible: (session) => isAdmin(session) || !!(session.type === "staff" && session.record.shluchimAccess) },
+  // Trips in the TAG vehicles (see TRIPS): staff with "Drives TAG vehicles", Head Staff and admins --
+  // the server (api/trips.js) checks this too.
+  { id: "trips", label: "Trips", icon: "car", roles: ["admin", "teacher", "limited"], visible: (session) => canSeeTrips(session) },
   { id: "admin", label: "Admin", icon: "gear", roles: ["admin"] },
   // Remote control for the hallway TV (see TV DISPLAY). Admin only. Its id is deliberately NOT "tv" -- "#tv" is the URL that puts a screen into TV mode.
   { id: "tvdisplay", label: "TV Display", icon: "tv", roles: ["admin"] },
@@ -4773,6 +4805,8 @@ function goToRoute(id) {
 
 /* ---------- icons ---------- */
 const ICONS = {
+  car: '<path d="M2.5 12.5V9.3l1.7-4a1.5 1.5 0 0 1 1.4-.9h6.8a1.5 1.5 0 0 1 1.4.9l1.7 4v3.2a.8.8 0 0 1-.8.8H3.3a.8.8 0 0 1-.8-.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M2.8 9h12.4M4.3 13.5v1.4M13.7 13.5v1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  camera: '<path d="M2 6.2a1.2 1.2 0 0 1 1.2-1.2h2l1.2-1.8h5.2L12.8 5h2A1.2 1.2 0 0 1 16 6.2v7.1a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 13.3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="9" cy="9.5" r="2.7" fill="none" stroke="currentColor" stroke-width="1.4"/>',
   heart: '<path d="M9 15.2S2.3 11.3 2.3 6.6A3.4 3.4 0 0 1 9 5.1a3.4 3.4 0 0 1 6.7 1.5C15.7 11.3 9 15.2 9 15.2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
   cart: '<path d="M1.8 2.5h2.3l1.9 8.6h8.1l1.6-6.1H5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="7" cy="14.6" r="1.4" fill="currentColor"/><circle cx="13.2" cy="14.6" r="1.4" fill="currentColor"/>',
   tv: '<rect x="2" y="3" width="14" height="9.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="6" y1="15.3" x2="12" y2="15.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
@@ -9610,6 +9644,7 @@ function staffRolePillsHtml(s) {
       : '<span class="pill pill-muted">Teacher</span>') +
     (s.familyAccess && s.role !== "family" ? ' <span class="pill pill-good" title="Sees the Family tab">Family</span>' : "") +
     (s.shluchimAccess ? ' <span class="pill pill-good" title="Sees the Shluchim Fund tab">Shluchim Fund</span>' : "") +
+    (s.drivesVehicles ? ' <span class="pill pill-good" title="Can use the Trips tab for the TAG vehicles">Driver</span>' : "") +
     (s.noMarking ? ' <span class="pill pill-muted" title="Not in any class grid or list to be marked">Not marked</span>' : "") +
     (s.canClockInOut ? ' <span class="pill pill-good" title="Sees a clock icon next to their profile to clock in/out, plus a Time Clock tab in their own nav with the full combined log">⏱ Time Clock</span>' : "");
 }
@@ -9629,6 +9664,7 @@ function staffActionsHtml(s) {
     (s.role === "family" ? "" : '<button class="btn btn-ghost btn-sm" data-toggle-family="' + s.id + '">' + (s.familyAccess ? "Remove Family tab" : "Allow Family tab") + "</button>") +
     (s.role === "family" ? "" : '<button class="btn btn-ghost btn-sm" data-toggle-nomark="' + s.id + '">' + (s.noMarking ? "Include in marking again" : "Leave out of marking") + "</button>") +
     (s.role === "family" || s.role === "admin" ? "" : '<button class="btn btn-ghost btn-sm" data-toggle-shluchim="' + s.id + '">' + (s.shluchimAccess ? "Remove Shluchim Fund access" : "Allow Shluchim Fund access") + "</button>") +
+    (s.role === "family" || s.role === "admin" ? "" : '<button class="btn btn-ghost btn-sm" data-toggle-driver="' + s.id + '">' + (s.drivesVehicles ? "No longer drives TAG vehicles" : "Drives TAG vehicles") + "</button>") +
     '<button class="btn btn-ghost btn-sm" data-graduate-staff="' + s.id + '">Graduate</button>' +
     '<button class="btn btn-ghost btn-sm" data-delete-staff="' + s.id + '" style="color:var(--warn);">Delete</button>' +
     '<button class="btn btn-ghost btn-sm act-close" data-staff-menu-toggle="' + s.id + '">Close</button></div>';
@@ -9892,6 +9928,12 @@ function renderAdminStaff(root) {
     const res = await saveEdit((ns) => { const s = (ns.staff || []).find((x) => x.id === id); if (s) s.shluchimAccess = !s.shluchimAccess; return ns; });
     const s = staffById(id);
     if (res.ok || res.local) { toast(s && s.shluchimAccess ? s.name + " can now see the Shluchim Fund." : (s ? s.name : "They") + " can no longer see the Shluchim Fund.", "good"); renderAll(); }
+  }));
+  root.querySelectorAll("[data-toggle-driver]").forEach((btn) => btn.addEventListener("click", async () => {
+    const id = btn.getAttribute("data-toggle-driver");
+    const res = await saveEdit((ns) => { const s = (ns.staff || []).find((x) => x.id === id); if (s) s.drivesVehicles = !s.drivesVehicles; return ns; });
+    const s = staffById(id);
+    if (res.ok || res.local) { toast(s && s.drivesVehicles ? s.name + " can now use the Trips tab." : (s ? s.name : "They") + " can no longer use the Trips tab.", "good"); renderAll(); }
   }));
   root.querySelectorAll("[data-delete-staff]").forEach((btn) => btn.addEventListener("click", () => {
     confirmDeleteStaffId = btn.getAttribute("data-delete-staff");
@@ -12918,7 +12960,7 @@ function renderAll() {
   // building its HTML/wiring, so restoring it right after is safe).
   const savedCanWrite = canWrite;
   if (previewing) canWrite = false;
-  ({ today: renderToday, ledger: renderLedger, overview: renderOverview, leaderboard: renderLeaderboard, timeclock: renderAdminTimeClock, participation: renderParticipation, admin: renderAdmin, tvdisplay: renderTvControl, balance: renderMyBalance, canteen: renderCanteen, shluchim: renderShluchim, chazzan: renderChazzanTab, family: renderFamily })[route](root, session);
+  ({ today: renderToday, ledger: renderLedger, overview: renderOverview, leaderboard: renderLeaderboard, timeclock: renderAdminTimeClock, participation: renderParticipation, admin: renderAdmin, tvdisplay: renderTvControl, balance: renderMyBalance, canteen: renderCanteen, shluchim: renderShluchim, trips: renderTrips, chazzan: renderChazzanTab, family: renderFamily })[route](root, session);
   canWrite = savedCanWrite;
   updateLiveScheduleBadge(); // reflect the last known poll result immediately, don't wait for the next tick
   if (!previewing) addTimeClockNudge(root, session);
@@ -15571,6 +15613,170 @@ function wireShluchim(root) {
     shLoad(true); renderAll();
   });
   if ($("sh-hook-copy")) $("sh-hook-copy").addEventListener("click", () => { const i = $("sh-hook"); i.select(); try { navigator.clipboard.writeText(i.value).then(() => toast("Copied.", "good")); } catch (e) { document.execCommand("copy"); } });
+}
+
+/* ================================================================
+   TRIPS -- the TAG vehicles. A dashboard photo before leaving starts the trip, a dashboard photo
+   and one of the inside finish it; the times come from the server, so there's nothing to type in.
+   For staff with "Drives TAG vehicles" (Admin > Staff Accounts); admins and Head Staff see
+   everyone's trips. Kept on the server (api/trips.js), which also copies each trip and its photos
+   to the "TAG Vehicle Trips" Google Sheet. The dashboard sticker's QR code opens <site>/#trips.
+   ================================================================ */
+const TRIP_DRAFT_KEY = "tag_trip_draft";
+const TR = { data: null, error: null, loading: false, at: 0, timer: null, busy: "", id: null, vehicle: "", place: "", details: "", start: null, end: null, inside: null, hasProblem: false, problem: "", script: null, syncing: false };
+const TRIP_VEHICLES = [["tahoe", "Tahoe"], ["van", "15-passenger van"]];
+const TRIP_PLACES = [["aizik", "Rabbi Aizik’s house"], ["zalmy", "Rabbi Zalmy’s house"], ["errand", "Store or errand", "Which store?"], ["outing", "Trip with boys", "Where to?"], ["other", "Somewhere else", "Where?"]];
+// A phone may reload the page while its camera is open; the choices made so far come back.
+(function () { try { const d = JSON.parse(sessionStorage.getItem(TRIP_DRAFT_KEY) || "null"); if (d) ["id", "vehicle", "place", "details", "hasProblem", "problem"].forEach((k) => { if (d[k]) TR[k] = d[k]; }); } catch (e) {} })();
+function tripKeep() { try { sessionStorage.setItem(TRIP_DRAFT_KEY, JSON.stringify({ id: TR.id, vehicle: TR.vehicle, place: TR.place, details: TR.details, hasProblem: TR.hasProblem, problem: TR.problem })); } catch (e) {} }
+function tripClear() { Object.assign(TR, { id: null, vehicle: "", place: "", details: "", start: null, end: null, inside: null, hasProblem: false, problem: "" }); try { sessionStorage.removeItem(TRIP_DRAFT_KEY); } catch (e) {} }
+function canSeeTrips(session) { return isAdmin(session) || isHeadStaff(session) || !!(session && session.type === "staff" && session.record.drivesVehicles); }
+function tripNewId() { const a = new Uint8Array(12); crypto.getRandomValues(a); return "t_" + Array.from(a, (x) => ("0" + x.toString(16)).slice(-2)).join(""); }
+const tripTime = (ms) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const tripDay = (ms) => new Date(ms).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+const tripWhere = (t) => t.place + (t.details ? ": " + t.details : "");
+async function tripLoad() {
+  if (TR.loading) return;
+  TR.loading = true;
+  const r = await callApi("trips", { action: "list" });
+  TR.loading = false; TR.at = Date.now();
+  if (r.ok) { TR.data = r; TR.error = null; } else TR.error = r.error;
+  if (currentRouteId === "trips" && !TR.busy) refreshViewOrDefer();
+  if (r.ok && r.waiting && r.connected) tripSync();
+}
+// Ask the server to copy waiting trips to the Google Sheet. Nobody waits for it; if it doesn't
+// work now, the next visit to this page tries again.
+async function tripSync() {
+  if (TR.syncing) return;
+  TR.syncing = true;
+  for (let i = 0; i < 5; i++) { const r = await callApi("trips", { action: "sync" }); if (!r.ok) { logProblem("trips-sheet", r.error, true); break; } if (!r.more) break; }
+  TR.syncing = false;
+}
+function tripPhotoBtn(id, label, sub, done, disabled) {
+  return '<label class="trip-shot' + (done ? " is-done" : "") + (disabled ? " is-off" : "") + '">' + (done ? '<img src="' + done.data + '" alt="">' : "") +
+    '<span class="trip-shot-txt">' + icon("camera") + "<b>" + label + "</b><small>" + (done ? "Tap to take it again" : sub) + "</small></span>" +
+    '<input type="file" id="' + id + '" accept="image/*" capture="environment"' + (disabled ? " disabled" : "") + "></label>";
+}
+function renderTrips(root, session) {
+  clearInterval(TR.timer);
+  TR.timer = setInterval(() => { if (currentRouteId !== "trips") clearInterval(TR.timer); else if (document.visibilityState === "visible" && !TR.busy) tripLoad(); }, 60000);
+  if (!TR.data && !TR.error) tripLoad();
+  const d = TR.data, readOnly = !canWrite;
+  let html = '<div class="page-head"><div><h1>Vehicle trips</h1><p>One photo before you leave, two when you’re back.</p></div></div>';
+  if (!d) { root.innerHTML = html + '<div class="card card-pad"><p class="help-text">' + escapeHtml(TR.error || "Loading…") + "</p>" + (TR.error ? '<button type="button" class="btn btn-ghost btn-sm" id="trip-retry">Try again</button>' : "") + "</div>"; wireTrips(root); return; }
+  if (readOnly) html += '<div class="card card-pad"><p class="help-text">You’re previewing, so trips can’t be started here.</p></div>';
+  else if (d.open) {
+    const t = d.open;
+    html += '<div class="card card-pad trip-now"><span class="pill pill-gold">Out now</span><h2>' + escapeHtml(t.vehicle) + "</h2><p>" + escapeHtml(tripWhere(t)) + "<br>Left " + (tripDay(t.startedAt) === tripDay(Date.now()) ? "" : tripDay(t.startedAt) + ", ") + "at <b>" + tripTime(t.startedAt) + "</b></p>" +
+      '<div class="section-title">Back and parked?</div><div class="trip-shots">' +
+      tripPhotoBtn("trip-end", "Dashboard", "Mileage and gas both showing", TR.end, TR.busy) + tripPhotoBtn("trip-inside", "Inside", "After you clean it", TR.inside, TR.busy) + "</div>" +
+      '<label class="trip-prob"><input type="checkbox" id="trip-has-problem"' + (TR.hasProblem ? " checked" : "") + "> Something happened: a scrape, a close call, a warning light</label>" +
+      (TR.hasProblem ? '<div class="field"><label for="trip-problem">What happened?</label><textarea id="trip-problem" rows="3" maxlength="500">' + escapeHtml(TR.problem) + "</textarea></div>" : "") +
+      '<button type="button" class="btn btn-primary trip-go" id="trip-finish"' + (TR.busy || !TR.end || !TR.inside ? " disabled" : "") + ">" + (TR.busy === "end" ? "Saving…" : "Finish trip") + "</button>" +
+      '<button type="button" class="btn btn-ghost btn-sm trip-forgot" id="trip-missed"' + (TR.busy ? " disabled" : "") + ">I forgot to finish this trip</button></div>";
+  } else {
+    const pl = TRIP_PLACES.find((p) => p[0] === TR.place), ready = TR.vehicle && pl && (!pl[2] || TR.details.trim());
+    const pick = (list, cur, attr) => list.map((x) => '<button type="button" class="trip-pick' + (cur === x[0] ? " active" : "") + '" aria-pressed="' + (cur === x[0]) + '" ' + attr + '="' + x[0] + '"' + (TR.busy ? " disabled" : "") + ">" + x[1] + "</button>").join("");
+    html += '<div class="card card-pad"><div class="section-title">Which vehicle?</div><div class="trip-picks two">' + pick(TRIP_VEHICLES, TR.vehicle, "data-trip-veh") + "</div>" +
+      '<div class="section-title">Where to?</div><div class="trip-picks">' + pick(TRIP_PLACES, TR.place, "data-trip-place") + "</div>" +
+      (pl && pl[2] ? '<div class="field"><label for="trip-details">' + pl[2] + '</label><input type="text" id="trip-details" maxlength="120" value="' + escapeHtml(TR.details) + '"></div>' : "") +
+      '<div id="trip-start-wrap">' + (TR.busy === "start" ? '<p class="trip-saving">Saving your start time…</p>'
+        : TR.start ? '<p class="help-text">The photo is taken but not saved yet. Your start time won’t change.</p><button type="button" class="btn btn-primary trip-go" id="trip-start-again">Save and go</button>'
+        : tripPhotoBtn("trip-start", "Take the dashboard photo", ready ? "This starts your trip" : "Choose the vehicle and where to first", null, !ready)) + "</div></div>";
+  }
+  if (d.trips.length) {
+    html += '<div class="card card-pad" style="margin-top:16px;"><div class="section-title">' + (d.seesAll ? "Everyone’s trips" : "Your last trips") + '</div><div class="sh-list">' + d.trips.map((t) =>
+      '<div class="sh-row trip-row"><div class="sh-who"><b>' + escapeHtml((d.seesAll ? t.by + " · " : "") + t.vehicle) + "</b><span>" + escapeHtml(tripWhere(t)) + "</span><span>" + tripDay(t.startedAt) + ", " + tripTime(t.startedAt) + (t.endedAt ? " to " + (tripDay(t.endedAt) === tripDay(t.startedAt) ? "" : tripDay(t.endedAt) + ", ") + tripTime(t.endedAt) : "") + "</span>" +
+      (t.problem ? '<span class="trip-problem">Reported: ' + escapeHtml(t.problem) + "</span>" : "") + "</div>" +
+      (t.status === "out" ? '<span class="pill pill-gold">Out now</span>' : t.status === "missed" ? '<span class="pill pill-warn">No end photos</span>' : "") +
+      '<button type="button" class="btn btn-ghost btn-sm" data-trip-photos="' + escapeHtml(t.id) + '">Photos</button>' +
+      (d.isAdmin && !readOnly ? '<button type="button" class="btn btn-ghost btn-sm sh-del" data-trip-remove="' + escapeHtml(t.id) + '" title="Remove" aria-label="Remove this trip">✕</button>' : "") + "</div>").join("") + "</div></div>";
+  }
+  if (d.isAdmin && !readOnly) {
+    html += '<div class="card card-pad" style="margin-top:16px;"><div class="section-title">Set up (admins only)</div>' +
+      '<p class="help-text">Who can use this page: staff with “Drives TAG vehicles” (Admin › Staff Accounts › Actions). Admins and Head Staff see everyone’s trips.</p>' +
+      '<p class="help-text"><b>Google Sheet:</b> ' + (d.connected ? "Connected. Every trip and its photos are copied there." : "Not connected yet. Trips are saved here, and will be copied once it is.") + "</p>" +
+      (TR.script ? '<ol class="help-text trip-steps"><li>Open the <b>TAG Vehicle Trips</b> sheet on a computer, then <b>Extensions › Apps Script</b>.</li><li>Delete what’s there and paste the script. <button type="button" class="btn btn-ghost btn-sm" id="trip-copy">Copy the script</button></li>' +
+          "<li>Press <b>Deploy › New deployment</b>, choose <b>Web app</b>, set “Execute as” to <b>Me</b> and “Who has access” to <b>Anyone</b>, and press Deploy. Allow the permissions it asks for.</li><li>Copy the Web app link and paste it here.</li></ol>" +
+          '<textarea id="trip-script" class="trip-script" readonly rows="4" aria-label="The script">' + escapeHtml(TR.script) + "</textarea>" +
+          '<div class="pool-row"><input type="text" id="trip-url" autocomplete="off" aria-label="Web app link" placeholder="https://script.google.com/macros/s/…/exec" style="flex:1;min-width:200px;"><button type="button" class="btn btn-primary btn-sm" id="trip-connect">Connect</button></div>'
+        : '<button type="button" class="btn btn-ghost btn-sm" id="trip-setup">' + (d.connected ? "Connect it again" : "Connect the sheet") + "</button>") + "</div>";
+  }
+  root.innerHTML = html;
+  wireTrips(root);
+}
+async function tripStart() {
+  TR.id = TR.id || tripNewId(); tripKeep();
+  TR.busy = "start"; renderAll();
+  const r = await callApi("trips", { action: "start", id: TR.id, vehicle: TR.vehicle, place: TR.place, details: TR.details.trim(), photo: TR.start.data, agoMs: Date.now() - TR.start.at });
+  TR.busy = "";
+  if (r.ok) { tripClear(); TR.data.open = r.open; toast("Trip started at " + tripTime(r.open.startedAt) + ". Drive safely!", "good"); tripLoad(); }
+  else toast(r.error, "warn");
+  renderAll();
+}
+async function tripFinish(action) {
+  const t = TR.data.open;
+  TR.busy = "end"; renderAll();
+  const r = await callApi("trips", action === "missed" ? { action, id: t.id } : { action, id: t.id, photo: TR.end.data, inside: TR.inside.data, problem: TR.hasProblem ? TR.problem : "", agoMs: Date.now() - TR.end.at });
+  TR.busy = "";
+  if (r.ok) { tripClear(); TR.data.open = null; toast(action === "missed" ? "Closed. It’s marked as having no end photos." : "Trip finished. Thank you!", "good"); tripLoad(); }
+  else toast(r.error, "warn");
+  renderAll();
+}
+function tripOpenPhotos(t) {
+  const names = { start: "Before leaving", end: "At the end", inside: "Inside" };
+  const wrap = document.createElement("div");
+  wrap.className = "modal-backdrop"; wrap.id = "trip-photos-view";
+  wrap.innerHTML = '<div class="modal modal-wide sh-receipt-modal"><h2>' + escapeHtml(t.by + " · " + t.vehicle) + '</h2><p class="sub">' + escapeHtml(tripWhere(t)) + "</p>" + t.photos.map((k) => '<div class="section-title">' + names[k] + '</div><div class="sh-receipt-img" data-k="' + k + '"><p class="help-text">Loading…</p></div>').join("") + '<button type="button" class="btn btn-ghost" data-close style="width:100%;margin-top:10px;">Close</button></div>';
+  document.body.appendChild(wrap);
+  wrap.addEventListener("click", (e) => { if (e.target === wrap || e.target.closest("[data-close]")) wrap.remove(); });
+  t.photos.forEach((k) => callApi("trips", { action: "photo", id: t.id, which: k }).then((r) => {
+    const box = wrap.querySelector('[data-k="' + k + '"]'); if (!box) return;
+    box.innerHTML = r.ok && r.data ? '<img alt="' + names[k] + '" src="' + escapeHtml(r.data) + '">' : r.ok && /^https:\/\//.test(r.link || "") ? '<p><a href="' + escapeHtml(r.link) + '" target="_blank" rel="noopener">Open it in Google Drive</a></p>' : '<p class="help-text">' + escapeHtml(r.error || "No photo.") + "</p>";
+  }));
+}
+function wireTrips(root) {
+  const $ = (id) => document.getElementById(id), on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
+  on("trip-retry", "click", () => { TR.error = null; renderAll(); });
+  root.querySelectorAll("[data-trip-veh]").forEach((b) => b.addEventListener("click", () => { TR.vehicle = b.getAttribute("data-trip-veh"); tripKeep(); renderAll(); }));
+  root.querySelectorAll("[data-trip-place]").forEach((b) => b.addEventListener("click", () => {
+    const p = b.getAttribute("data-trip-place"); if (p !== TR.place) TR.details = "";
+    TR.place = p; tripKeep(); renderAll(); if ($("trip-details")) $("trip-details").focus();
+  }));
+  // Typing the place turns the camera button on without redrawing (the keyboard would close).
+  on("trip-details", "input", () => {
+    TR.details = $("trip-details").value; tripKeep();
+    const f = $("trip-start"); if (!f) return;
+    const ok = !!(TR.vehicle && TR.details.trim()); f.disabled = !ok; f.parentElement.classList.toggle("is-off", !ok);
+    f.parentElement.querySelector("small").textContent = ok ? "This starts your trip" : "Choose the vehicle and where to first";
+  });
+  const shot = (id, key, then) => on(id, "change", async (e) => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    const at = Date.now();
+    try { TR[key] = { data: await shShrinkPhoto(f), at }; } catch (err) { toast(err.message, "warn"); return; }
+    if (then) then(); else renderAll();
+  });
+  shot("trip-start", "start", tripStart); shot("trip-end", "end"); shot("trip-inside", "inside");
+  on("trip-start-again", "click", tripStart);
+  on("trip-has-problem", "change", () => { TR.hasProblem = $("trip-has-problem").checked; tripKeep(); renderAll(); if ($("trip-problem")) $("trip-problem").focus(); });
+  on("trip-problem", "input", () => { TR.problem = $("trip-problem").value; tripKeep(); });
+  on("trip-finish", "click", () => { if (TR.hasProblem && !TR.problem.trim()) { toast("Write what happened.", "warn"); return; } tripFinish("end"); });
+  on("trip-missed", "click", () => { if (window.confirm("Close this trip without end photos? It will be marked that way for head staff.")) tripFinish("missed"); });
+  root.querySelectorAll("[data-trip-photos]").forEach((b) => b.addEventListener("click", () => { const t = TR.data.trips.find((x) => x.id === b.getAttribute("data-trip-photos")); if (t) tripOpenPhotos(t); }));
+  root.querySelectorAll("[data-trip-remove]").forEach((b) => b.addEventListener("click", async () => {
+    const t = TR.data.trips.find((x) => x.id === b.getAttribute("data-trip-remove"));
+    if (!t || !window.confirm("Remove " + t.by + "’s trip from the list? The sheet will show it as removed.")) return;
+    const r = await callApi("trips", { action: "remove", id: t.id });
+    toast(r.ok ? "Removed." : r.error, r.ok ? "good" : "warn"); tripLoad();
+  }));
+  on("trip-setup", "click", async () => { const r = await callApi("trips", { action: "setup" }); if (!r.ok) { toast(r.error, "warn"); return; } TR.script = r.script; renderAll(); });
+  on("trip-copy", "click", () => { const a = $("trip-script"); a.select(); try { navigator.clipboard.writeText(a.value).then(() => toast("Copied.", "good")); } catch (e) { document.execCommand("copy"); } });
+  on("trip-connect", "click", async () => {
+    const btn = $("trip-connect"); btn.disabled = true; btn.textContent = "Checking…";
+    const r = await callApi("trips", { action: "connect", url: $("trip-url").value });
+    if (!r.ok) { btn.disabled = false; btn.textContent = "Connect"; toast(r.error, "warn"); return; }
+    TR.script = null; toast("Connected to “" + r.sheet + "”.", "good"); await tripLoad(); renderAll();
+  });
 }
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
