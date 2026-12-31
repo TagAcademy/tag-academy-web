@@ -7,7 +7,8 @@
 //
 // Signed in (Authorization: Bearer <ID token>):
 //   list  {}                                          his open trip, recent trips, who's out now
-//   start { id, vehicle, place, details, photo, agoMs }   agoMs: how long ago the photo was taken
+//   place { text }                                    a pasted Google Maps link -> its name
+//   start { id, vehicle, to, map, photo, agoMs }   agoMs: how long ago the photo was taken
 //   end   { id, photo, inside, problem, agoMs }       (a slow connection doesn't change the time)
 //   missed { id }                                     end it without photos -- marked as such
 //   photo { id, which: start | end | inside }
@@ -20,9 +21,11 @@ const S = require("./_server");
 const tripsheet = require("../lib/tripsheet");
 
 const VEHICLES = { tahoe: "Tahoe", van: "15-passenger van" };
-// Places that need a word about where exactly.
+// Where trips went before "to" was free text (and what a page left open from then still sends).
 const PLACES = { aizik: "Rabbi Aizik’s house", zalmy: "Rabbi Zalmy’s house", errand: "Store or errand", outing: "Trip with boys", other: "Somewhere else" };
-const NEEDS_DETAILS = ["errand", "outing", "other"];
+// A Google Maps link, alone or with the place's name around it (that's how phones share one).
+const MAP_LINK = /https:\/\/(?:maps\.app\.goo\.gl\/[\w-]+|goo\.gl\/maps\/[\w-]+|maps\.google\.com\/[^\s"<>]*|(?:www\.)?google\.com\/maps[^\s"<>]*)(?:\?[^\s"<>]*)?/i;
+const MAP_HOSTS = ["maps.app.goo.gl", "goo.gl", "maps.google.com", "www.google.com", "google.com"];
 const KEEP_PHOTOS_MS = 60 * 86400000; // here; the Drive copies stay
 const MAX_AGO_MS = 30 * 60000;
 
@@ -47,8 +50,39 @@ const nyTime = (ms) => ny(ms, { hour: "numeric", minute: "2-digit" });
 const STATUS = { out: "Out now", done: "Finished", missed: "No end photos", removed: "Removed" };
 
 // What the page gets: never the photos themselves.
-const forPage = (t) => ({ id: t.id, status: t.status, by: t.by, vehicle: VEHICLES[t.vehicle], place: PLACES[t.place], details: t.details,
+const forPage = (t) => ({ id: t.id, status: t.status, by: t.by, vehicle: VEHICLES[t.vehicle], to: whereOf(t), map: t.map || "",
   startedAt: t.startedAt, endedAt: t.endedAt || null, problem: t.problem || "", notes: t.notes || "", photos: t.photos || [] });
+
+// The name of the place a Google Maps link points to. Short links are followed, only ever to
+// Google's own map addresses, and never for more than a few seconds: a trip doesn't wait on this.
+async function readMapLink(link) {
+  let url = link;
+  const until = Date.now() + 5000;
+  for (let i = 0; i < 4 && /^https:\/\/(maps\.app\.)?goo\.gl\//i.test(url) && Date.now() < until; i++) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), until - Date.now());
+    try {
+      const res = await fetch(url, { redirect: "manual", signal: ctl.signal });
+      const next = new URL(res.headers.get("location") || "", url);
+      if (next.protocol !== "https:" || !MAP_HOSTS.includes(next.hostname) || next.href === url) break;
+      url = next.href;
+    } catch (e) { break; } finally { clearTimeout(timer); }
+  }
+  let name = "";
+  try {
+    const u = new URL(url), at = /\/maps\/(?:place|search)\/([^/@?]+)/.exec(u.pathname);
+    name = at ? decodeURIComponent(at[1].replace(/\+/g, " ")) : u.searchParams.get("q") || u.searchParams.get("query") || u.searchParams.get("daddr") || "";
+  } catch (e) {}
+  return name.replace(/\s+/g, " ").trim();
+}
+async function whereTo(text) {
+  text = String(text || "").slice(0, 2000);
+  const m = MAP_LINK.exec(text);
+  if (!m) return { to: text.replace(/\s+/g, " ").trim().slice(0, 160), map: "" };
+  const around = text.replace(m[0], " ").replace(/\s+/g, " ").trim();
+  return { to: ((await readMapLink(m[0])) || around || "Google Maps location").slice(0, 160), map: m[0].slice(0, 600) };
+}
+const oldWhere = (t) => (PLACES[t.place] || "") + (t.details ? ": " + t.details : "");
+const whereOf = (t) => t.to || oldWhere(t);
 
 async function mineOpen(me) {
   const s = await trips().where("byUid", "==", me.uid).where("status", "==", "out").limit(1).get();
@@ -64,7 +98,7 @@ async function sendTrip(cfg, t) {
     const p = await photoRef(t.id, which).get();
     if (p.exists) photos[which] = p.data().data;
   }
-  const row = { id: t.id, status: STATUS[t.status], driver: t.by, vehicle: VEHICLES[t.vehicle], place: PLACES[t.place], details: t.details, date: nyDate(t.startedAt),
+  const row = { id: t.id, status: STATUS[t.status], driver: t.by, vehicle: VEHICLES[t.vehicle], place: whereOf(t), details: t.map || "", date: nyDate(t.startedAt),
     start: nyTime(t.startedAt), end: t.endedAt ? (nyDate(t.endedAt) !== nyDate(t.startedAt) ? nyDate(t.endedAt) + " " : "") + nyTime(t.endedAt) : "", problem: t.problem || "", notes: t.notes || "", links,
     fileName: nyDate(t.startedAt) + " " + t.id };
   const r = await postSheet(cfg, { trip: row, photos });
@@ -113,16 +147,22 @@ module.exports = async (req, res) => {
       const list = seesAll(me) ? all : all.filter((t) => t.byUid === me.uid).slice(0, 10);
       const out = { ok: true, open: open ? forPage(open) : null, trips: list.map(forPage), seesAll: seesAll(me), isAdmin: admin,
         waiting: list.some((t) => t.waiting), connected: !!(sheet.exists && sheet.data().url) };
+      // Places he went to lately, for one-tap picking.
+      const seen = new Set();
+      out.places = all.filter((t) => t.byUid === me.uid && t.to && !seen.has(t.to.toLowerCase()) && seen.add(t.to.toLowerCase())).slice(0, 6).map((t) => ({ to: t.to, map: t.map || "" }));
       return S.send(res, 200, out);
     }
+
+    if (b.action === "place") return S.send(res, 200, Object.assign({ ok: true }, await whereTo(b.text)));
 
     if (b.action === "start") {
       const id = String(b.id || "");
       if (!/^t_[a-z0-9]{12,40}$/.test(id)) throw bad("Something’s missing — reload the page and try again.");
       if (!Object.prototype.hasOwnProperty.call(VEHICLES, b.vehicle)) throw bad("Choose the vehicle.");
-      if (!Object.prototype.hasOwnProperty.call(PLACES, b.place)) throw bad("Choose where you’re going.");
-      const details = String(b.details || "").trim().slice(0, 120);
-      if (NEEDS_DETAILS.includes(b.place) && !details) throw bad("Write where exactly.");
+      const old = b.to == null && Object.prototype.hasOwnProperty.call(PLACES, b.place) ? oldWhere({ place: b.place, details: String(b.details || "").trim().slice(0, 120) }) : "";
+      const where = await whereTo(old || b.to);
+      if (!where.to) throw bad("Write where you’re going.");
+      if (!where.map && b.map) { const m = MAP_LINK.exec(String(b.map).slice(0, 600)); if (m && m[0] === b.map) where.map = m[0]; }
       const data = picture(b.photo, "the dashboard"), startedAt = takenAt(b.agoMs);
       let trip = null;
       await fb.db().runTransaction(async (tx) => {
@@ -135,7 +175,7 @@ module.exports = async (req, res) => {
         const open = out.docs.map((d) => d.data());
         if (open.some((t) => t.byUid === me.uid)) throw bad("You still have a trip open. Finish that one first.", 409);
         const other = open.find((t) => t.vehicle === b.vehicle);
-        trip = { by: me.name, byUid: me.uid, vehicle: b.vehicle, place: b.place, details, startedAt, savedAt: Date.now(), status: "out", photos: ["start"], problem: "",
+        trip = { by: me.name, byUid: me.uid, vehicle: b.vehicle, to: where.to, map: where.map, startedAt, savedAt: Date.now(), status: "out", photos: ["start"], problem: "",
           notes: other ? "Started while " + other.by + "’s trip in the same vehicle was still open." : "", rev: 1, waiting: true };
         tx.set(photoRef(id, "start"), { data, at: startedAt });
         tx.set(ref, trip);

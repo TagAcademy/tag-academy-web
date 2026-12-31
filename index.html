@@ -2020,6 +2020,12 @@ html.kiosk-mode #login-root, html.kiosk-mode #shell, html.kiosk-mode #tv-root { 
 .trip-picks.two { grid-template-columns: 1fr 1fr; }
 .trip-pick { min-height: 54px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
 .trip-pick.active { background: var(--brand-soft); color: var(--brand-ink); border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); }
+.trip-to { width: 100%; min-height: 50px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 1rem; }
+.section-title label[for="trip-to"] { margin: 0; font: inherit; color: inherit; }
+.trip-hint { margin: 6px 0 10px; }
+.trip-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.trip-chip { min-height: 44px; max-width: 100%; padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; font-size: 0.9rem; cursor: pointer; overflow-wrap: anywhere; }
+.trip-chip.active { background: var(--brand-soft); color: var(--brand-ink); border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); }
 .trip-shots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
 .trip-shot { position: relative; display: flex; align-items: center; justify-content: center; min-height: 130px; padding: 14px; border: 2px dashed var(--brand); border-radius: 12px; background: var(--brand-soft); color: var(--brand-ink); text-align: center; cursor: pointer; overflow: hidden; }
 .trip-shot input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
@@ -15623,18 +15629,20 @@ function wireShluchim(root) {
    to the "TAG Vehicle Trips" Google Sheet. The dashboard sticker's QR code opens <site>/#trips.
    ================================================================ */
 const TRIP_DRAFT_KEY = "tag_trip_draft";
-const TR = { data: null, error: null, loading: false, at: 0, timer: null, busy: "", id: null, vehicle: "", place: "", details: "", start: null, end: null, inside: null, hasProblem: false, problem: "", script: null, syncing: false };
+const TR = { data: null, error: null, loading: false, at: 0, timer: null, busy: "", id: null, vehicle: "", to: "", map: "", start: null, end: null, inside: null, hasProblem: false, problem: "", script: null, syncing: false };
 const TRIP_VEHICLES = [["tahoe", "Tahoe"], ["van", "15-passenger van"]];
-const TRIP_PLACES = [["aizik", "Rabbi Aizik’s house"], ["zalmy", "Rabbi Zalmy’s house"], ["errand", "Store or errand", "Which store?"], ["outing", "Trip with boys", "Where to?"], ["other", "Somewhere else", "Where?"]];
+// One tap fills in the place; the places he went to lately are added after these.
+const TRIP_PLACES = ["Rabbi Aizik’s house", "Rabbi Zalmy’s house", "Store or errand", "Trip with boys"];
+const TRIP_HINT = "Type a place or address, or paste a Google Maps link.";
 // A phone may reload the page while its camera is open; the choices made so far come back.
-(function () { try { const d = JSON.parse(sessionStorage.getItem(TRIP_DRAFT_KEY) || "null"); if (d) ["id", "vehicle", "place", "details", "hasProblem", "problem"].forEach((k) => { if (d[k]) TR[k] = d[k]; }); } catch (e) {} })();
-function tripKeep() { try { sessionStorage.setItem(TRIP_DRAFT_KEY, JSON.stringify({ id: TR.id, vehicle: TR.vehicle, place: TR.place, details: TR.details, hasProblem: TR.hasProblem, problem: TR.problem })); } catch (e) {} }
-function tripClear() { Object.assign(TR, { id: null, vehicle: "", place: "", details: "", start: null, end: null, inside: null, hasProblem: false, problem: "" }); try { sessionStorage.removeItem(TRIP_DRAFT_KEY); } catch (e) {} }
+(function () { try { const d = JSON.parse(sessionStorage.getItem(TRIP_DRAFT_KEY) || "null"); if (d) ["id", "vehicle", "to", "map", "hasProblem", "problem"].forEach((k) => { if (d[k]) TR[k] = d[k]; }); } catch (e) {} })();
+function tripKeep() { try { sessionStorage.setItem(TRIP_DRAFT_KEY, JSON.stringify({ id: TR.id, vehicle: TR.vehicle, to: TR.to, map: TR.map, hasProblem: TR.hasProblem, problem: TR.problem })); } catch (e) {} }
+function tripClear() { Object.assign(TR, { id: null, vehicle: "", to: "", map: "", start: null, end: null, inside: null, hasProblem: false, problem: "" }); try { sessionStorage.removeItem(TRIP_DRAFT_KEY); } catch (e) {} }
 function canSeeTrips(session) { return isAdmin(session) || isHeadStaff(session) || !!(session && session.type === "staff" && session.record.drivesVehicles); }
 function tripNewId() { const a = new Uint8Array(12); crypto.getRandomValues(a); return "t_" + Array.from(a, (x) => ("0" + x.toString(16)).slice(-2)).join(""); }
 const tripTime = (ms) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 const tripDay = (ms) => new Date(ms).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
-const tripWhere = (t) => t.place + (t.details ? ": " + t.details : "");
+const tripWhereHtml = (t) => escapeHtml(t.to) + (/^https:\/\//.test(t.map || "") ? ' <a href="' + escapeHtml(t.map) + '" target="_blank" rel="noopener">Map</a>' : "");
 async function tripLoad() {
   if (TR.loading) return;
   TR.loading = true;
@@ -15667,7 +15675,7 @@ function renderTrips(root, session) {
   if (readOnly) html += '<div class="card card-pad"><p class="help-text">You’re previewing, so trips can’t be started here.</p></div>';
   else if (d.open) {
     const t = d.open;
-    html += '<div class="card card-pad trip-now"><span class="pill pill-gold">Out now</span><h2>' + escapeHtml(t.vehicle) + "</h2><p>" + escapeHtml(tripWhere(t)) + "<br>Left " + (tripDay(t.startedAt) === tripDay(Date.now()) ? "" : tripDay(t.startedAt) + ", ") + "at <b>" + tripTime(t.startedAt) + "</b></p>" +
+    html += '<div class="card card-pad trip-now"><span class="pill pill-gold">Out now</span><h2>' + escapeHtml(t.vehicle) + "</h2><p>" + tripWhereHtml(t) + "<br>Left " + (tripDay(t.startedAt) === tripDay(Date.now()) ? "" : tripDay(t.startedAt) + ", ") + "at <b>" + tripTime(t.startedAt) + "</b></p>" +
       '<div class="section-title">Back and parked?</div><div class="trip-shots">' +
       tripPhotoBtn("trip-end", "Dashboard", "Mileage and gas both showing", TR.end, TR.busy) + tripPhotoBtn("trip-inside", "Inside", "After you clean it", TR.inside, TR.busy) + "</div>" +
       '<label class="trip-prob"><input type="checkbox" id="trip-has-problem"' + (TR.hasProblem ? " checked" : "") + "> Something happened: a scrape, a close call, a warning light</label>" +
@@ -15675,18 +15683,19 @@ function renderTrips(root, session) {
       '<button type="button" class="btn btn-primary trip-go" id="trip-finish"' + (TR.busy || !TR.end || !TR.inside ? " disabled" : "") + ">" + (TR.busy === "end" ? "Saving…" : "Finish trip") + "</button>" +
       '<button type="button" class="btn btn-ghost btn-sm trip-forgot" id="trip-missed"' + (TR.busy ? " disabled" : "") + ">I forgot to finish this trip</button></div>";
   } else {
-    const pl = TRIP_PLACES.find((p) => p[0] === TR.place), ready = TR.vehicle && pl && (!pl[2] || TR.details.trim());
+    const ready = !!(TR.vehicle && TR.to.trim());
+    const quick = TRIP_PLACES.map((to) => ({ to, map: "" })).concat((d.places || []).filter((x) => !TRIP_PLACES.includes(x.to)).slice(0, 4));
     const pick = (list, cur, attr) => list.map((x) => '<button type="button" class="trip-pick' + (cur === x[0] ? " active" : "") + '" aria-pressed="' + (cur === x[0]) + '" ' + attr + '="' + x[0] + '"' + (TR.busy ? " disabled" : "") + ">" + x[1] + "</button>").join("");
     html += '<div class="card card-pad"><div class="section-title">Which vehicle?</div><div class="trip-picks two">' + pick(TRIP_VEHICLES, TR.vehicle, "data-trip-veh") + "</div>" +
-      '<div class="section-title">Where to?</div><div class="trip-picks">' + pick(TRIP_PLACES, TR.place, "data-trip-place") + "</div>" +
-      (pl && pl[2] ? '<div class="field"><label for="trip-details">' + pl[2] + '</label><input type="text" id="trip-details" maxlength="120" value="' + escapeHtml(TR.details) + '"></div>' : "") +
+      '<div class="section-title"><label for="trip-to">Where to?</label></div><input type="text" id="trip-to" class="trip-to" maxlength="1500" autocomplete="off" enterkeyhint="done" placeholder="Walmart, or an address" aria-describedby="trip-to-hint" value="' + escapeHtml(TR.to) + '"' + (TR.busy ? " disabled" : "") + '><p class="help-text trip-hint" id="trip-to-hint">' + (TR.map ? "✓ Google Maps location" : TRIP_HINT) + "</p>" +
+      '<div class="trip-chips" role="group" aria-label="Quick picks">' + quick.map((x) => '<button type="button" class="trip-chip' + (TR.to === x.to ? " active" : "") + '" aria-pressed="' + (TR.to === x.to) + '" data-trip-to="' + escapeHtml(x.to) + '" data-trip-map="' + escapeHtml(x.map) + '"' + (TR.busy ? " disabled" : "") + ">" + escapeHtml(x.to) + "</button>").join("") + "</div>" +
       '<div id="trip-start-wrap">' + (TR.busy === "start" ? '<p class="trip-saving">Saving your start time…</p>'
         : TR.start ? '<p class="help-text">The photo is taken but not saved yet. Your start time won’t change.</p><button type="button" class="btn btn-primary trip-go" id="trip-start-again">Save and go</button>'
         : tripPhotoBtn("trip-start", "Take the dashboard photo", ready ? "This starts your trip" : "Choose the vehicle and where to first", null, !ready)) + "</div></div>";
   }
   if (d.trips.length) {
     html += '<div class="card card-pad" style="margin-top:16px;"><div class="section-title">' + (d.seesAll ? "Everyone’s trips" : "Your last trips") + '</div><div class="sh-list">' + d.trips.map((t) =>
-      '<div class="sh-row trip-row"><div class="sh-who"><b>' + escapeHtml((d.seesAll ? t.by + " · " : "") + t.vehicle) + "</b><span>" + escapeHtml(tripWhere(t)) + "</span><span>" + tripDay(t.startedAt) + ", " + tripTime(t.startedAt) + (t.endedAt ? " to " + (tripDay(t.endedAt) === tripDay(t.startedAt) ? "" : tripDay(t.endedAt) + ", ") + tripTime(t.endedAt) : "") + "</span>" +
+      '<div class="sh-row trip-row"><div class="sh-who"><b>' + escapeHtml((d.seesAll ? t.by + " · " : "") + t.vehicle) + "</b><span>" + tripWhereHtml(t) + "</span><span>" + tripDay(t.startedAt) + ", " + tripTime(t.startedAt) + (t.endedAt ? " to " + (tripDay(t.endedAt) === tripDay(t.startedAt) ? "" : tripDay(t.endedAt) + ", ") + tripTime(t.endedAt) : "") + "</span>" +
       (t.problem ? '<span class="trip-problem">Reported: ' + escapeHtml(t.problem) + "</span>" : "") + "</div>" +
       (t.status === "out" ? '<span class="pill pill-gold">Out now</span>' : t.status === "missed" ? '<span class="pill pill-warn">No end photos</span>' : "") +
       '<button type="button" class="btn btn-ghost btn-sm" data-trip-photos="' + escapeHtml(t.id) + '">Photos</button>' +
@@ -15708,7 +15717,7 @@ function renderTrips(root, session) {
 async function tripStart() {
   TR.id = TR.id || tripNewId(); tripKeep();
   TR.busy = "start"; renderAll();
-  const r = await callApi("trips", { action: "start", id: TR.id, vehicle: TR.vehicle, place: TR.place, details: TR.details.trim(), photo: TR.start.data, agoMs: Date.now() - TR.start.at });
+  const r = await callApi("trips", { action: "start", id: TR.id, vehicle: TR.vehicle, to: TR.to.trim(), map: TR.map, photo: TR.start.data, agoMs: Date.now() - TR.start.at });
   TR.busy = "";
   if (r.ok) { tripClear(); TR.data.open = r.open; toast("Trip started at " + tripTime(r.open.startedAt) + ". Drive safely!", "good"); tripLoad(); }
   else toast(r.error, "warn");
@@ -15727,7 +15736,7 @@ function tripOpenPhotos(t) {
   const names = { start: "Before leaving", end: "At the end", inside: "Inside" };
   const wrap = document.createElement("div");
   wrap.className = "modal-backdrop"; wrap.id = "trip-photos-view";
-  wrap.innerHTML = '<div class="modal modal-wide sh-receipt-modal"><h2>' + escapeHtml(t.by + " · " + t.vehicle) + '</h2><p class="sub">' + escapeHtml(tripWhere(t)) + "</p>" + t.photos.map((k) => '<div class="section-title">' + names[k] + '</div><div class="sh-receipt-img" data-k="' + k + '"><p class="help-text">Loading…</p></div>').join("") + '<button type="button" class="btn btn-ghost" data-close style="width:100%;margin-top:10px;">Close</button></div>';
+  wrap.innerHTML = '<div class="modal modal-wide sh-receipt-modal"><h2>' + escapeHtml(t.by + " · " + t.vehicle) + '</h2><p class="sub">' + tripWhereHtml(t) + "</p>" + t.photos.map((k) => '<div class="section-title">' + names[k] + '</div><div class="sh-receipt-img" data-k="' + k + '"><p class="help-text">Loading…</p></div>').join("") + '<button type="button" class="btn btn-ghost" data-close style="width:100%;margin-top:10px;">Close</button></div>';
   document.body.appendChild(wrap);
   wrap.addEventListener("click", (e) => { if (e.target === wrap || e.target.closest("[data-close]")) wrap.remove(); });
   t.photos.forEach((k) => callApi("trips", { action: "photo", id: t.id, which: k }).then((r) => {
@@ -15739,16 +15748,25 @@ function wireTrips(root) {
   const $ = (id) => document.getElementById(id), on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
   on("trip-retry", "click", () => { TR.error = null; renderAll(); });
   root.querySelectorAll("[data-trip-veh]").forEach((b) => b.addEventListener("click", () => { TR.vehicle = b.getAttribute("data-trip-veh"); tripKeep(); renderAll(); }));
-  root.querySelectorAll("[data-trip-place]").forEach((b) => b.addEventListener("click", () => {
-    const p = b.getAttribute("data-trip-place"); if (p !== TR.place) TR.details = "";
-    TR.place = p; tripKeep(); renderAll(); if ($("trip-details")) $("trip-details").focus();
-  }));
-  // Typing the place turns the camera button on without redrawing (the keyboard would close).
-  on("trip-details", "input", () => {
-    TR.details = $("trip-details").value; tripKeep();
+  // Changing the place never redraws the page: the keyboard would close while he's typing.
+  const setTo = (to, map, hint) => {
+    TR.to = to; TR.map = map || ""; tripKeep();
+    if ($("trip-to") && $("trip-to").value !== to) $("trip-to").value = to;
+    if ($("trip-to-hint")) $("trip-to-hint").textContent = hint || (TR.map ? "✓ Google Maps location" : TRIP_HINT);
+    root.querySelectorAll("[data-trip-to]").forEach((b) => { const on = b.getAttribute("data-trip-to") === to; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); });
     const f = $("trip-start"); if (!f) return;
-    const ok = !!(TR.vehicle && TR.details.trim()); f.disabled = !ok; f.parentElement.classList.toggle("is-off", !ok);
+    const ok = !!(TR.vehicle && to.trim()); f.disabled = !ok; f.parentElement.classList.toggle("is-off", !ok);
     f.parentElement.querySelector("small").textContent = ok ? "This starts your trip" : "Choose the vehicle and where to first";
+  };
+  root.querySelectorAll("[data-trip-to]").forEach((b) => b.addEventListener("click", () => setTo(b.getAttribute("data-trip-to"), b.getAttribute("data-trip-map"))));
+  on("trip-to", "input", async () => {
+    const v = $("trip-to").value;
+    if (!/https:\/\/\S*(goo\.gl|google\.com)\//i.test(v)) { setTo(v, ""); return; }
+    // A Google Maps link: swap it for the place's name. If that doesn't work the link itself still counts.
+    setTo(v, "", "Finding the place…");
+    const r = await callApi("trips", { action: "place", text: v });
+    if (TR.to !== v || TR.busy) return;
+    if (r.ok && r.to) setTo(r.to, r.map); else setTo(v, "");
   });
   const shot = (id, key, then) => on(id, "change", async (e) => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
