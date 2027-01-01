@@ -1559,6 +1559,8 @@ html.tv-mode #tv-root { display: block; }
 /* A name too long for its row: smaller first (tvFitLeaderboard), then onto two lines -- never cut off. */
 .tv-lb-name.is-wrapped { white-space: normal; line-height: 1.02; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .tv-lb-val { flex: none; font-family: var(--font-display, Arial, sans-serif); font-weight: 800; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: .4em; }
+.tv-lb-val:has(.tv-lb-marks) { flex-direction: column; align-items: flex-end; gap: 0; line-height: 1.05; }
+.tv-lb-marks { font-size: .5em; font-weight: 700; opacity: .72; letter-spacing: .01em; white-space: nowrap; }
 .tv-lb-val .coin-badge { font-size: .55em; }
 .tv-lb-empty { margin: auto; color: var(--tv-muted); font-size: 2.2rem; text-align: center; }
 .tv-dots { display: flex; gap: .6rem; margin-left: auto; align-items: center; }
@@ -8563,8 +8565,9 @@ function lbRange() { return lbRangeFor(lbScope, lbAnchor, lbFrom, lbTo); }
 /* One student's raw value + a formatted display string for a given leaderboard category —
    the single place that ties each category id to the stat that ranks it. */
 function leaderboardEntryFor(studentId, catId, range, asPercent) {
-  if (catId === "attendance") { const st = computeStats(studentId, { from: range.from, to: range.to }); return { value: st.attPct, display: pct(st.attPct) }; }
-  if (catId === "participation") { const st = computeStats(studentId, { from: range.from, to: range.to }); return { value: st.partPct, display: pct(st.partPct) }; }
+  // marks: the points behind a percentage (a full mark = 1), shown beside it on the TV.
+  if (catId === "attendance") { const st = computeStats(studentId, { from: range.from, to: range.to }); return { value: st.attPct, display: pct(st.attPct), marks: st.attPts }; }
+  if (catId === "participation") { const st = computeStats(studentId, { from: range.from, to: range.to }); return { value: st.partPct, display: pct(st.partPct), marks: st.partPts }; }
   // Ranked by coins EARNED, not the current balance -- spending coins on a privilege shouldn't
   // drop a student down the board.
   if (catId === "coins") { const st = computeStats(studentId, { from: range.from, to: range.to }); return { value: st.earnedTotal, display: num2(st.earnedTotal) }; }
@@ -8581,7 +8584,7 @@ function leaderboardEntryFor(studentId, catId, range, asPercent) {
     const pts = st.attPts + st.partPts;
     return { value: pts > 0 ? pts : null, display: num2(pts) + " pts" };
   }
-  return { value: st.blendedPct, display: pct(st.blendedPct) };
+  return { value: st.blendedPct, display: pct(st.blendedPct), marks: st.attPts + st.partPts };
 }
 /* A student's avatar -- initials in a colored circle today, but built so a real photo can
    slot in later without touching any caller: the moment a student record has a photoUrl, this
@@ -13238,7 +13241,8 @@ function tvDefaults() {
     // posterEvery: a poster (see tvRebuildPhotos) after every this-many photos; posterSecs: how
     // long each poster stays up.
     photos: { intervalSecs: 12, kenBurns: true, shuffle: true, albumUrl: "", posterEvery: 2, posterSecs: 15 },
-    leaderboard: { categories: LEADERBOARD_CATEGORIES.map((c) => c.id), scope: "week", places: 8, secsPerCategory: 12 },
+    // scopes: every time range the boards rotate through (scope is the older single setting).
+    leaderboard: { categories: LEADERBOARD_CATEGORIES.map((c) => c.id), scope: "week", scopes: null, places: 8, secsPerCategory: 12, showMarks: true },
     exitTvNonce: null,
     refreshTvNonce: null, // changed by "Refresh the TV" in the TV Display tab (see tvCheckRefresh)
     // No photos while one of these classes is on the calendar (see tvQuietNow): the TV shows
@@ -13256,7 +13260,14 @@ function tvMergeCfg(raw) {
   if (!Array.isArray(out.rotate)) out.rotate = d.rotate;
   if (!Array.isArray(out.schedule)) out.schedule = [];
   if (!Array.isArray(out.leaderboard.categories) || !out.leaderboard.categories.length) out.leaderboard.categories = d.leaderboard.categories;
+  out.leaderboard.scopes = tvLbScopes(out.leaderboard);
   return out;
+}
+const TV_LB_SCOPES = [["week", "This week"], ["hmonth", "Hebrew month"], ["all", "All time"]];
+function tvLbScopes(lb) {
+  const ok = (v) => TV_LB_SCOPES.some((x) => x[0] === v);
+  const list = Array.isArray(lb.scopes) ? lb.scopes.filter(ok) : [];
+  return list.length ? TV_LB_SCOPES.map((x) => x[0]).filter((v) => list.includes(v)) : [ok(lb.scope) ? lb.scope : "week"];
 }
 function tvValidLayout(id) { return TV_LAYOUT_IDS.includes(id) ? id : "all"; }
 // What should be on screen at this instant: a live override first, then the "normal" mode
@@ -13887,27 +13898,36 @@ function tvFitLeaderboard(root) {
     if (sp.scrollWidth > sp.clientWidth) { sp.style.fontSize = "72%"; sp.classList.add("is-wrapped"); }
   });
 }
+function tvMarksText(m) {
+  const r = Math.round(m * 10) / 10;
+  return (Number.isInteger(r) ? r.toLocaleString() : r.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })) + (r === 1 ? " mark" : " marks");
+}
 function tvUpdateLeaderboard() {
   const zone = TV.zones.leaderboard; if (!zone || !state) return;
   const lbCfg = TV.cfg.leaderboard;
   const cats = lbCfg.categories.map((id) => LEADERBOARD_CATEGORIES.find((c) => c.id === id)).filter(Boolean);
   const list = cats.length ? cats : LEADERBOARD_CATEGORIES;
-  const cat = list[((TV.lbIdx % list.length) + list.length) % list.length];
-  const range = lbRangeFor(lbCfg.scope, todayISO(), null, null);
+  // Each category once per chosen time range, side by side: Attendance this week, Attendance all time, ...
+  const scopes = tvLbScopes(lbCfg), n = list.length * scopes.length;
+  const slot = ((TV.lbIdx % n) + n) % n;
+  const cat = list[Math.floor(slot / scopes.length)], scope = scopes[slot % scopes.length];
+  const range = lbRangeFor(scope, todayISO(), null, null);
   // The combined "Everything" layout only has room for the top 5 while an announcement shares its
   // column; otherwise (and on full-screen boards) the setting is honored.
   const squeezed = TV.layout === "all" && !!tvLiveAnnouncement(Date.now());
   const places = Math.min(squeezed ? 5 : 10, Math.max(3, Number(lbCfg.places) || 8));
   const entries = activeRoster().map((s) => Object.assign({ student: s }, leaderboardEntryFor(s.id, cat.id, range)));
-  const ranked = entries.filter((e) => e.value !== null && e.value !== undefined).sort((a, b) => b.value - a.value);
-  const ranks = competitionRanks(ranked);
+  // Same percentage: more marks ranks higher (and only a true tie shares a place).
+  const ranked = entries.filter((e) => e.value !== null && e.value !== undefined).sort((a, b) => b.value - a.value || (b.marks || 0) - (a.marks || 0));
+  const ranks = ranked.map((e, i) => { let j = i; while (j > 0 && ranked[j - 1].value === e.value && (ranked[j - 1].marks || 0) === (e.marks || 0)) j--; return j + 1; });
   const rows = ranked.slice(0, places).map((e, i) => {
     const r = ranks[i];
-    const val = cat.id === "coins" ? coinBadge("sm") + "<span>" + escapeHtml(e.display) + "</span>" : escapeHtml(e.display);
+    const marks = lbCfg.showMarks !== false && e.marks != null ? '<small class="tv-lb-marks">' + escapeHtml(tvMarksText(e.marks)) + "</small>" : "";
+    const val = cat.id === "coins" ? coinBadge("sm") + "<span>" + escapeHtml(e.display) + "</span>" : '<span class="tv-lb-pct">' + escapeHtml(e.display) + "</span>" + marks;
     return '<li class="tv-lb-row' + (r <= 3 ? " r" + r : "") + '"><span class="tv-lb-rank">' + r + "</span>" + avatarHtml(e.student) +
       '<span class="tv-lb-name">' + escapeHtml(e.student.first) + " " + escapeHtml(e.student.last) + '</span><span class="tv-lb-val">' + val + "</span></li>";
   });
-  const dots = list.length > 1 ? '<span class="tv-dots">' + list.map((c) => '<i class="tv-dot' + (c.id === cat.id ? " on" : "") + '"></i>').join("") + "</span>" : "";
+  const dots = n > 1 ? '<span class="tv-dots">' + Array.from({ length: n }, (_, i) => '<i class="tv-dot' + (i === slot ? " on" : "") + '"></i>').join("") + "</span>" : "";
   const html = '<div class="tv-zone-head"><div class="tv-head-l"><span class="tv-eyebrow">Leaderboard</span><h2>' + escapeHtml(cat.label) + '</h2></div><span class="tv-lb-head-right"><span class="tv-scope">' + escapeHtml(range.title) + "</span>" + dots + "</span></div>" +
     (rows.length ? '<ol class="tv-lb" style="--n:' + Math.max(rows.length, Math.min(places, 5)) + ';">' + rows.join("") + "</ol>" : '<div class="tv-lb-empty">No scores yet for ' + escapeHtml(cat.label) + "</div>");
   if (zone.html !== html) {
@@ -14246,7 +14266,7 @@ function renderTvControl(root, session) {
   const wxc = cfg.weather || {};
   html += collapsibleSectionHtml("tvWeather", "Weather", wxc.enabled && wxc.name ? "Showing " + wxc.name : "Off", tvcWeatherHtml());
   // Leaderboard settings
-  html += collapsibleSectionHtml("tvLb", "Leaderboard settings", cfg.leaderboard.categories.length + " categories · " + ({ week: "this week", hmonth: "Hebrew month", all: "all time" }[cfg.leaderboard.scope] || ""), tvcLeaderboardHtml());
+  html += collapsibleSectionHtml("tvLb", "Leaderboard settings", cfg.leaderboard.categories.length + " categories · " + tvLbScopes(cfg.leaderboard).map((v) => ({ week: "this week", hmonth: "Hebrew month", all: "all time" })[v]).join(" + "), tvcLeaderboardHtml());
   // Exit
   // Connect a TV: the TV signs in with its own key (see initTv), made here and shown once.
   html += collapsibleSectionHtml("tvConnect", "Connect a TV", "Type the code the TV shows",
@@ -14365,7 +14385,8 @@ function tvcNormalHtml() {
 function tvcLeaderboardHtml() {
   const lb = TVC.cfg.leaderboard;
   return '<div class="tvc-sub">Categories that rotate</div><div class="tvc-chips">' + LEADERBOARD_CATEGORIES.map((c) => '<button type="button" class="tvc-chip' + (lb.categories.includes(c.id) ? " active" : "") + '" data-tvc-cat="' + c.id + '">' + escapeHtml(c.label) + "</button>").join("") + "</div>" +
-    '<div class="tvc-sub">Time range</div><div class="tvc-chips">' + [["week", "This week"], ["hmonth", "Hebrew month"], ["all", "All time"]].map(([v, l]) => '<button type="button" class="tvc-chip' + (lb.scope === v ? " active" : "") + '" data-tvc-scope="' + v + '">' + l + "</button>").join("") + "</div>" +
+    '<div class="tvc-sub">Time ranges (pick one or more — each category shows for each)</div><div class="tvc-chips">' + TV_LB_SCOPES.map(([v, l]) => '<button type="button" class="tvc-chip' + (tvLbScopes(lb).includes(v) ? " active" : "") + '" data-tvc-scope="' + v + '">' + l + "</button>").join("") + "</div>" +
+    '<div class="tvc-sub">Show the number of marks beside the percentage</div><div class="tvc-chips"><button type="button" class="tvc-chip' + (lb.showMarks !== false ? " active" : "") + '" data-tvc-marks="1">Yes</button><button type="button" class="tvc-chip' + (lb.showMarks === false ? " active" : "") + '" data-tvc-marks="0">No</button></div>' +
     '<div class="tvc-sub">Places shown</div><div class="tvc-chips">' + [5, 6, 7, 8, 9, 10].map((n) => '<button type="button" class="tvc-chip sm' + (Number(lb.places) === n ? " active" : "") + '" data-tvc-places="' + n + '">' + n + "</button>").join("") + "</div>" +
     '<div class="tvc-sub">Seconds per category</div><div class="tvc-chips">' + [8, 12, 20, 30].map((n) => '<button type="button" class="tvc-chip sm' + (Number(lb.secsPerCategory) === n ? " active" : "") + '" data-tvc-secs="' + n + '">' + n + "</button>").join("") + "</div>";
 }
@@ -14589,7 +14610,14 @@ function tvcWire(root) {
     if (!next.length) { toast("Keep at least one category.", "warn"); return; }
     tvcWrite({ leaderboard: { categories: next } });
   });
-  on("[data-tvc-scope]", "click", (el) => tvcWrite({ leaderboard: { scope: el.getAttribute("data-tvc-scope") } }));
+  on("[data-tvc-scope]", "click", (el) => {
+    const v = el.getAttribute("data-tvc-scope"), cur = tvLbScopes(TVC.cfg.leaderboard);
+    const next = cur.includes(v) ? cur.filter((x) => x !== v) : cur.concat(v);
+    if (!next.length) { toast("Keep at least one time range.", "warn"); return; }
+    const ordered = TV_LB_SCOPES.map((x) => x[0]).filter((x) => next.includes(x));
+    tvcWrite({ leaderboard: { scopes: ordered, scope: ordered[0] } });
+  });
+  on("[data-tvc-marks]", "click", (el) => tvcWrite({ leaderboard: { showMarks: el.getAttribute("data-tvc-marks") === "1" } }));
   on("[data-tvc-places]", "click", (el) => tvcWrite({ leaderboard: { places: Number(el.getAttribute("data-tvc-places")) } }));
   on("[data-tvc-wxpick]", "click", async (el) => {
     const p = (TVC.wxResults || [])[Number(el.getAttribute("data-tvc-wxpick"))];
