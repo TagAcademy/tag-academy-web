@@ -13908,27 +13908,36 @@ function tvUpdateLeaderboard() {
   const cats = lbCfg.categories.map((id) => LEADERBOARD_CATEGORIES.find((c) => c.id === id)).filter(Boolean);
   const list = cats.length ? cats : LEADERBOARD_CATEGORIES;
   // Each category once per chosen time range, side by side: Attendance this week, Attendance all time, ...
-  const scopes = tvLbScopes(lbCfg), n = list.length * scopes.length;
-  const slot = ((TV.lbIdx % n) + n) % n;
-  const cat = list[Math.floor(slot / scopes.length)], scope = scopes[slot % scopes.length];
-  const range = lbRangeFor(scope, todayISO(), null, null);
+  // All time gets two boards for a percentage category: the top percentage, then the most marks.
+  const scopes = tvLbScopes(lbCfg), slots = [];
+  list.forEach((c) => scopes.forEach((sc) => {
+    slots.push({ cat: c, scope: sc, by: "pct" });
+    if (sc === "all" && c.id !== "coins" && c.id !== "gc") slots.push({ cat: c, scope: sc, by: "marks" });
+  }));
+  const n = slots.length, slot = ((TV.lbIdx % n) + n) % n;
+  const cat = slots[slot].cat, byMarks = slots[slot].by === "marks";
+  const range = lbRangeFor(slots[slot].scope, todayISO(), null, null);
   // The combined "Everything" layout only has room for the top 5 while an announcement shares its
   // column; otherwise (and on full-screen boards) the setting is honored.
   const squeezed = TV.layout === "all" && !!tvLiveAnnouncement(Date.now());
   const places = Math.min(squeezed ? 5 : 10, Math.max(3, Number(lbCfg.places) || 8));
   const entries = activeRoster().map((s) => Object.assign({ student: s }, leaderboardEntryFor(s.id, cat.id, range)));
   // Same percentage: more marks ranks higher (and only a true tie shares a place).
-  const ranked = entries.filter((e) => e.value !== null && e.value !== undefined).sort((a, b) => b.value - a.value || (b.marks || 0) - (a.marks || 0));
+  const ranked = byMarks
+    ? entries.filter((e) => e.marks > 0).sort((a, b) => b.marks - a.marks || (b.value || 0) - (a.value || 0))
+    : entries.filter((e) => e.value !== null && e.value !== undefined).sort((a, b) => b.value - a.value || (b.marks || 0) - (a.marks || 0));
   const ranks = ranked.map((e, i) => { let j = i; while (j > 0 && ranked[j - 1].value === e.value && (ranked[j - 1].marks || 0) === (e.marks || 0)) j--; return j + 1; });
   const rows = ranked.slice(0, places).map((e, i) => {
     const r = ranks[i];
     const marks = lbCfg.showMarks !== false && e.marks != null ? '<small class="tv-lb-marks">' + escapeHtml(tvMarksText(e.marks)) + "</small>" : "";
-    const val = cat.id === "coins" ? coinBadge("sm") + "<span>" + escapeHtml(e.display) + "</span>" : '<span class="tv-lb-pct">' + escapeHtml(e.display) + "</span>" + marks;
+    const val = cat.id === "coins" ? coinBadge("sm") + "<span>" + escapeHtml(e.display) + "</span>"
+      : byMarks ? '<span class="tv-lb-pct">' + escapeHtml(tvMarksText(e.marks)) + '</span><small class="tv-lb-marks">' + escapeHtml(e.display) + "</small>"
+      : '<span class="tv-lb-pct">' + escapeHtml(e.display) + "</span>" + marks;
     return '<li class="tv-lb-row' + (r <= 3 ? " r" + r : "") + '"><span class="tv-lb-rank">' + r + "</span>" + avatarHtml(e.student) +
       '<span class="tv-lb-name">' + escapeHtml(e.student.first) + " " + escapeHtml(e.student.last) + '</span><span class="tv-lb-val">' + val + "</span></li>";
   });
   const dots = n > 1 ? '<span class="tv-dots">' + Array.from({ length: n }, (_, i) => '<i class="tv-dot' + (i === slot ? " on" : "") + '"></i>').join("") + "</span>" : "";
-  const html = '<div class="tv-zone-head"><div class="tv-head-l"><span class="tv-eyebrow">Leaderboard</span><h2>' + escapeHtml(cat.label) + '</h2></div><span class="tv-lb-head-right"><span class="tv-scope">' + escapeHtml(range.title) + "</span>" + dots + "</span></div>" +
+  const html = '<div class="tv-zone-head"><div class="tv-head-l"><span class="tv-eyebrow">Leaderboard</span><h2>' + escapeHtml(cat.label) + '</h2></div><span class="tv-lb-head-right"><span class="tv-scope">' + escapeHtml(range.title + (slots[slot].scope === "all" && cat.id !== "coins" && cat.id !== "gc" ? (byMarks ? " · Most marks" : " · Top %") : "")) + "</span>" + dots + "</span></div>" +
     (rows.length ? '<ol class="tv-lb" style="--n:' + Math.max(rows.length, Math.min(places, 5)) + ';">' + rows.join("") + "</ol>" : '<div class="tv-lb-empty">No scores yet for ' + escapeHtml(cat.label) + "</div>");
   if (zone.html !== html) {
     zone.html = html; zone.el.innerHTML = html; tvFitLeaderboard(zone.el);
